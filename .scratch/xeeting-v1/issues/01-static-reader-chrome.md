@@ -4,9 +4,9 @@
 
 **Blocked by:** None — can start immediately.
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] `xeeting` runs and shows brand **xeeting** plus a `home` view label
-- [ ] Fixture Posts render with display name, handle, time, text, and engagement counts in a spacious layout
-- [ ] Focus moves with `j`/`k` or arrows; Focus caret and stronger styling are visible on exactly one Post
-- [ ] Footer shows Focus position (`n/total`); `?` shows key help; `q` quits cleanly
+- [x] `xeeting` runs and shows brand **xeeting** plus a `home` view label
+- [x] Fixture Posts render with display name, handle, time, text, and engagement counts in a spacious layout
+- [x] Focus moves with `j`/`k` or arrows; Focus caret and stronger styling are visible on exactly one Post
+- [x] Footer shows Focus position (`n/total`); `?` shows key help; `q` quits cleanly
