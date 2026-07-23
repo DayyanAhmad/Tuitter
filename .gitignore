@@ -1,0 +1,13 @@
+# Binaries
+/xeeting
+/bin/
+# Secrets / local
+.scratch/secrets/
+*.key
+.env
+# Go
+/vendor/
+*.test
+# OS
+.DS_Store
+_research/
