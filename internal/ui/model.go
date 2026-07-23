@@ -114,6 +114,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.focus = max(0, len(m.posts)-1)
 		}
 		m.loadErr = nil
+		return m, m.loadFocusedMedia()
+	}
+
+	if media, ok := msg.(mediaLoadedMsg); ok {
+		if m.media != nil {
+			m.media.store(media.postID, media.rendered)
+		}
 		return m, nil
 	}
 
@@ -165,10 +172,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case "j", "down":
 		if m.focus < len(m.posts)-1 {
 			m.focus++
+			return m, m.loadFocusedMedia()
 		}
 	case "k", "up":
 		if m.focus > 0 {
 			m.focus--
+			return m, m.loadFocusedMedia()
 		}
 	case "r":
 		if m.loader != nil {
@@ -197,9 +206,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// View renders the Reader chrome and the current Timeline.
+// View renders the Reader chrome and only the Focused Post (spacious single-card).
 func (m Model) View() string {
 	var body strings.Builder
+
+	if m.media != nil && m.media.supported {
+		// Clear prior Kitty placements so Bubble Tea redraws do not ghost images.
+		body.WriteString(kittyDeleteAll)
+	}
 
 	body.WriteString(brandStyle.Render("xeeting"))
 	body.WriteString("\n")
@@ -224,14 +238,8 @@ func (m Model) View() string {
 		body.WriteString("\n\n")
 	}
 
-	for index, post := range m.posts {
-		body.WriteString(m.postView(post, index == m.focus))
-		if index < len(m.posts)-1 {
-			body.WriteString("\n\n")
-		}
-	}
-
 	if len(m.posts) > 0 {
+		body.WriteString(m.postView(m.posts[m.focus], true))
 		fmt.Fprintf(&body, "\n\n%s", footerStyle.Render(fmt.Sprintf("%d/%d  ·  l like  ·  o open  ·  y copy  ·  r refresh  ·  ? help  ·  q quit", m.focus+1, len(m.posts))))
 	} else {
 		body.WriteString("\n\n" + footerStyle.Render("0/0  ·  l like  ·  o open  ·  y copy  ·  r refresh  ·  ? help  ·  q quit"))
@@ -248,6 +256,11 @@ func (m Model) View() string {
 type timelineLoadedMsg struct {
 	posts []domain.Post
 	err   error
+}
+
+type mediaLoadedMsg struct {
+	postID   string
+	rendered string
 }
 
 type likeToggledMsg struct {
@@ -267,6 +280,27 @@ func (m Model) loadTimeline() tea.Cmd {
 	return func() tea.Msg {
 		posts, err := m.loader.LoadHomeTimeline(context.Background())
 		return timelineLoadedMsg{posts: posts, err: err}
+	}
+}
+
+func (m Model) loadFocusedMedia() tea.Cmd {
+	if m.media == nil || len(m.posts) == 0 {
+		return nil
+	}
+	post := m.posts[m.focus]
+	if !m.media.needsLoad(post.ID, post.MediaURL) {
+		return nil
+	}
+	m.media.markLoading(post.ID)
+	postID := post.ID
+	mediaURL := post.MediaURL
+	supported := m.media.supported
+	fetch := m.media.fetch
+	return func() tea.Msg {
+		return mediaLoadedMsg{
+			postID:   postID,
+			rendered: renderKittyMedia(context.Background(), mediaURL, supported, fetch),
+		}
 	}
 }
 
@@ -334,8 +368,8 @@ func (m Model) postView(post domain.Post, focused bool) string {
 	engagement := meta.Render(fmt.Sprintf("%s %d · Reply %d", likeLabel, post.LikeCount, post.ReplyCount))
 
 	view := header + "\n" + textStyle.Render("  "+post.Text) + "\n" + "  " + engagement
-	if m.media != nil {
-		if media := m.media.render(post.ID, post.MediaURL); media != "" {
+	if focused && m.media != nil {
+		if media := m.media.cached(post.ID); media != "" {
 			view += "\n  " + media
 		}
 	}

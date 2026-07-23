@@ -22,16 +22,18 @@ const (
 	maxMediaBytes        = 12 << 20
 	mediaWidthCells      = 40
 	maxMediaPixels       = 480
+	kittyDeleteAll       = "\x1b_Ga=d\x1b\\"
 )
 
 type mediaFetcher func(context.Context, string) ([]byte, error)
 
-// mediaRenderer downloads and renders the first Post image. Its cache prevents
-// a Bubble Tea View redraw from fetching the same Media repeatedly.
+// mediaRenderer caches Kitty placements for Post Media. Downloads never happen
+// inside View; callers schedule loadFocusedMedia commands instead.
 type mediaRenderer struct {
 	supported bool
 	fetch     mediaFetcher
 	cache     map[string]string
+	loading   map[string]bool
 }
 
 func newMediaRenderer() *mediaRenderer {
@@ -39,20 +41,40 @@ func newMediaRenderer() *mediaRenderer {
 		supported: supportsKittyMedia(),
 		fetch:     downloadMedia,
 		cache:     make(map[string]string),
+		loading:   make(map[string]bool),
 	}
 }
 
-func (r *mediaRenderer) render(postID, mediaURL string) string {
-	if mediaURL == "" || !r.supported {
+func (r *mediaRenderer) cached(postID string) string {
+	if r == nil || !r.supported {
 		return ""
 	}
-	if rendered, ok := r.cache[postID]; ok {
-		return rendered
-	}
+	return r.cache[postID]
+}
 
-	rendered := renderKittyMedia(context.Background(), mediaURL, r.supported, r.fetch)
+func (r *mediaRenderer) needsLoad(postID, mediaURL string) bool {
+	if r == nil || !r.supported || mediaURL == "" || postID == "" {
+		return false
+	}
+	if _, ok := r.cache[postID]; ok {
+		return false
+	}
+	return !r.loading[postID]
+}
+
+func (r *mediaRenderer) markLoading(postID string) {
+	if r == nil {
+		return
+	}
+	r.loading[postID] = true
+}
+
+func (r *mediaRenderer) store(postID, rendered string) {
+	if r == nil {
+		return
+	}
 	r.cache[postID] = rendered
-	return rendered
+	delete(r.loading, postID)
 }
 
 func supportsKittyMedia() bool {
