@@ -4,9 +4,9 @@
 
 **Blocked by:** None — can start immediately.
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] User can import Session cookies once and persist them encrypted with restricted permissions
-- [ ] Subsequent launch loads Session from the Session store without re-paste
-- [ ] Optional env override supplies Session when set
-- [ ] Crypto round-trip tests pass; corrupted store fails closed
+- [x] User can import Session cookies once and persist them encrypted with restricted permissions
+- [x] Subsequent launch loads Session from the Session store without re-paste
+- [x] Optional env override supplies Session when set
+- [x] Crypto round-trip tests pass; corrupted store fails closed
