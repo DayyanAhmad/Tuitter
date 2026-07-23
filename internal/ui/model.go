@@ -74,14 +74,13 @@ type Model struct {
 	urlErr      error
 	likePending bool
 	expired     bool
-	media       *mediaRenderer
 	width       int
 	height      int
 }
 
 // NewModel creates a Reader with Focus on the first Post.
 func NewModel(posts []domain.Post) Model {
-	return Model{posts: posts, urlActions: defaultURLActions(), media: newMediaRenderer()}
+	return Model{posts: posts, urlActions: defaultURLActions()}
 }
 
 // NewLiveModel creates a Reader that loads and refreshes its Timeline through
@@ -93,7 +92,6 @@ func NewLiveModel(posts []domain.Post, loader TimelineLoader, likeToggler LikeTo
 		loader:      loader,
 		likeToggler: likeToggler,
 		urlActions:  defaultURLActions(),
-		media:       newMediaRenderer(),
 	}
 }
 
@@ -116,13 +114,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.focus = max(0, len(m.posts)-1)
 		}
 		m.loadErr = nil
-		return m, m.loadFocusedMedia()
-	}
-
-	if media, ok := msg.(mediaLoadedMsg); ok {
-		if m.media != nil {
-			m.media.store(media.postID, media.rendered)
-		}
 		return m, nil
 	}
 
@@ -180,12 +171,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case "j", "down":
 		if m.focus < len(m.posts)-1 {
 			m.focus++
-			return m, m.loadFocusedMedia()
 		}
 	case "k", "up":
 		if m.focus > 0 {
 			m.focus--
-			return m, m.loadFocusedMedia()
 		}
 	case "r":
 		if m.loader != nil {
@@ -287,7 +276,6 @@ func (m Model) visibleRange() (start, end int) {
 }
 
 func (m Model) pageSize() int {
-	// Spacious cards: header + text + engagement (+ optional Media rows) ≈ 6–10 lines.
 	const chromeLines = 6
 	const linesPerPost = 7
 	if m.height > chromeLines+linesPerPost {
@@ -300,11 +288,6 @@ func (m Model) pageSize() int {
 type timelineLoadedMsg struct {
 	posts []domain.Post
 	err   error
-}
-
-type mediaLoadedMsg struct {
-	postID   string
-	rendered string
 }
 
 type likeToggledMsg struct {
@@ -324,27 +307,6 @@ func (m Model) loadTimeline() tea.Cmd {
 	return func() tea.Msg {
 		posts, err := m.loader.LoadHomeTimeline(context.Background())
 		return timelineLoadedMsg{posts: posts, err: err}
-	}
-}
-
-func (m Model) loadFocusedMedia() tea.Cmd {
-	if m.media == nil || len(m.posts) == 0 {
-		return nil
-	}
-	post := m.posts[m.focus]
-	if !m.media.needsLoad(post.ID, post.MediaURL) {
-		return nil
-	}
-	m.media.markLoading(post.ID)
-	postID := post.ID
-	mediaURL := post.MediaURL
-	supported := m.media.supported
-	fetch := m.media.fetch
-	return func() tea.Msg {
-		return mediaLoadedMsg{
-			postID:   postID,
-			rendered: renderMedia(context.Background(), mediaURL, supported, fetch),
-		}
 	}
 }
 
@@ -412,10 +374,8 @@ func (m Model) postView(post domain.Post, focused bool) string {
 	engagement := meta.Render(fmt.Sprintf("%s %d · Reply %d", likeLabel, post.LikeCount, post.ReplyCount))
 
 	view := header + "\n" + textStyle.Render("  "+post.Text) + "\n" + "  " + engagement
-	if focused && m.media != nil {
-		if media := m.media.cached(post.ID); media != "" {
-			view += "\n  " + media
-		}
+	if post.MediaURL != "" {
+		view += "\n  " + meta.Render(mediaMarker)
 	}
 	return view
 }

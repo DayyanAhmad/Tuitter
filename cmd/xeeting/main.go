@@ -17,13 +17,18 @@ import (
 )
 
 func main() {
+	// Wipe any Kitty images left in this terminal from earlier broken runs.
+	fmt.Fprint(os.Stdout, "\x1b_Ga=d\x1b\\")
+
 	if err := runReader(os.Stdin, os.Stdout, func(sess xclient.Session) (tea.Model, error) {
 		loader := timelineLoader{
 			client:  xclient.New(nil, ""),
 			session: sess,
 		}
 		program := tea.NewProgram(ui.NewLiveModel(nil, loader, loader), tea.WithAltScreen())
-		return program.Run()
+		model, err := program.Run()
+		fmt.Fprint(os.Stdout, "\x1b_Ga=d\x1b\\")
+		return model, err
 	}, defaultValidateSession); err != nil {
 		fmt.Fprintln(os.Stderr, "xeeting:", err)
 		os.Exit(1)
