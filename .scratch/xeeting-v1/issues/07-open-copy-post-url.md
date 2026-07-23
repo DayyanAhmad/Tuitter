@@ -4,9 +4,9 @@
 
 **Blocked by:** 04 — Live Timeline in Reader.
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Key opens the Focused Post’s Post URL in the default browser
-- [ ] Key copies the Focused Post’s Post URL to the clipboard
-- [ ] Help lists both actions
-- [ ] Missing/invalid Post URL fails gracefully with a visible error
+- [x] Key opens the Focused Post’s Post URL in the default browser
+- [x] Key copies the Focused Post’s Post URL to the clipboard
+- [x] Help lists both actions
+- [x] Missing/invalid Post URL fails gracefully with a visible error

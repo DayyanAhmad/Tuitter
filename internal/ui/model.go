@@ -68,22 +68,29 @@ type Model struct {
 	help        bool
 	loader      TimelineLoader
 	likeToggler LikeToggler
+	urlActions  urlActions
 	loadErr     error
 	likeErr     error
+	urlErr      error
 	likePending bool
 	expired     bool
 }
 
 // NewModel creates a Reader with Focus on the first Post.
 func NewModel(posts []domain.Post) Model {
-	return Model{posts: posts}
+	return Model{posts: posts, urlActions: defaultURLActions()}
 }
 
 // NewLiveModel creates a Reader that loads and refreshes its Timeline through
 // loader and toggles Likes through likeToggler. Initial Posts may be supplied
 // while a refresh is in progress.
 func NewLiveModel(posts []domain.Post, loader TimelineLoader, likeToggler LikeToggler) Model {
-	return Model{posts: posts, loader: loader, likeToggler: likeToggler}
+	return Model{
+		posts:       posts,
+		loader:      loader,
+		likeToggler: likeToggler,
+		urlActions:  defaultURLActions(),
+	}
 }
 
 func (m Model) Init() tea.Cmd {
@@ -131,6 +138,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
+	if actioned, ok := msg.(urlActionedMsg); ok {
+		m.urlErr = actioned.err
+		return m, nil
+	}
+
 	key, ok := msg.(tea.KeyMsg)
 	if !ok {
 		return m, nil
@@ -174,6 +186,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.likePending = true
 			return m, m.toggleLike(post.ID, liked)
 		}
+	case "o":
+		return m.runURLAction(m.urlActions.open)
+	case "y":
+		return m.runURLAction(m.urlActions.copy)
 	}
 
 	return m, nil
@@ -201,6 +217,10 @@ func (m Model) View() string {
 		body.WriteString(errorStyle.Render("Could not update Like: " + m.likeErr.Error()))
 		body.WriteString("\n\n")
 	}
+	if m.urlErr != nil {
+		body.WriteString(errorStyle.Render("Could not use Post URL: " + m.urlErr.Error()))
+		body.WriteString("\n\n")
+	}
 
 	for index, post := range m.posts {
 		body.WriteString(m.postView(post, index == m.focus))
@@ -210,14 +230,14 @@ func (m Model) View() string {
 	}
 
 	if len(m.posts) > 0 {
-		fmt.Fprintf(&body, "\n\n%s", footerStyle.Render(fmt.Sprintf("%d/%d  ·  l like  ·  r refresh  ·  ? help  ·  q quit", m.focus+1, len(m.posts))))
+		fmt.Fprintf(&body, "\n\n%s", footerStyle.Render(fmt.Sprintf("%d/%d  ·  l like  ·  o open  ·  y copy  ·  r refresh  ·  ? help  ·  q quit", m.focus+1, len(m.posts))))
 	} else {
-		body.WriteString("\n\n" + footerStyle.Render("0/0  ·  l like  ·  r refresh  ·  ? help  ·  q quit"))
+		body.WriteString("\n\n" + footerStyle.Render("0/0  ·  l like  ·  o open  ·  y copy  ·  r refresh  ·  ? help  ·  q quit"))
 	}
 
 	if m.help {
 		body.WriteString("\n\n")
-		body.WriteString(helpStyle.Render("reader keys\n\nj / ↓  next Post\nk / ↑  previous Post\nl      like/unlike Focused Post\nr      refresh Timeline\n?      close help\nq      quit"))
+		body.WriteString(helpStyle.Render("reader keys\n\nj / ↓  next Post\nk / ↑  previous Post\nl      like/unlike Focused Post\no      open Focused Post URL\ny      copy Focused Post URL\nr      refresh Timeline\n?      close help\nq      quit"))
 	}
 
 	return body.String() + "\n"
@@ -232,6 +252,10 @@ type likeToggledMsg struct {
 	postID string
 	liked  bool
 	err    error
+}
+
+type urlActionedMsg struct {
+	err error
 }
 
 func (m Model) loadTimeline() tea.Cmd {
@@ -251,11 +275,34 @@ func (m Model) toggleLike(postID string, liked bool) tea.Cmd {
 	}
 }
 
+func (m Model) runURLAction(action func(string) error) (tea.Model, tea.Cmd) {
+	if len(m.posts) == 0 || m.focus < 0 || m.focus >= len(m.posts) {
+		m.urlErr = errors.New("Focused Post has no valid Post URL")
+		return m, nil
+	}
+
+	postURL, err := validPostURL(m.posts[m.focus].URL)
+	if err != nil {
+		m.urlErr = err
+		return m, nil
+	}
+	if action == nil {
+		m.urlErr = errors.New("Post URL action is unavailable")
+		return m, nil
+	}
+
+	m.urlErr = nil
+	return m, func() tea.Msg {
+		return urlActionedMsg{err: action(postURL)}
+	}
+}
+
 func (m Model) expireSession() Model {
 	m.posts = nil
 	m.focus = 0
 	m.loadErr = nil
 	m.likeErr = nil
+	m.urlErr = nil
 	m.likePending = false
 	m.expired = true
 	return m
