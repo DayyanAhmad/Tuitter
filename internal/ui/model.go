@@ -218,11 +218,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m Model) View() string {
 	var body strings.Builder
 
-	if m.media != nil && m.media.supported {
-		// Clear prior Kitty placements so Bubble Tea redraws do not ghost images.
-		body.WriteString(kittyDeleteAll)
-	}
-
 	body.WriteString(brandStyle.Render("xeeting"))
 	body.WriteString("\n")
 	body.WriteString(viewStyle.Render("home"))
@@ -262,7 +257,7 @@ func (m Model) View() string {
 
 	if m.help {
 		body.WriteString("\n\n")
-		body.WriteString(helpStyle.Render("reader keys\n\nj / ↓  next Post\nk / ↑  previous Post\nl      like/unlike Focused Post\no      open Focused Post URL\ny      copy Focused Post URL\nr      refresh Timeline\n?      close help\nq      quit\n\nMedia looks best in Ghostty 1.3+."))
+		body.WriteString(helpStyle.Render("reader keys\n\nj / ↓  next Post\nk / ↑  previous Post\nl      like/unlike Focused Post\no      open Focused Post URL\ny      copy Focused Post URL\nr      refresh Timeline\n?      close help\nq      quit"))
 	}
 
 	return body.String() + "\n"
@@ -348,7 +343,7 @@ func (m Model) loadFocusedMedia() tea.Cmd {
 	return func() tea.Msg {
 		return mediaLoadedMsg{
 			postID:   postID,
-			rendered: renderKittyMedia(context.Background(), mediaURL, supported, fetch),
+			rendered: renderMedia(context.Background(), mediaURL, supported, fetch),
 		}
 	}
 }

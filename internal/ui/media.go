@@ -3,16 +3,14 @@ package ui
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"fmt"
-	"hash/fnv"
 	"image"
+	"image/color"
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 )
@@ -20,15 +18,15 @@ import (
 const (
 	mediaDownloadTimeout = 5 * time.Second
 	maxMediaBytes        = 12 << 20
-	mediaWidthCells      = 40
-	maxMediaPixels       = 480
-	kittyDeleteAll       = "\x1b_Ga=d\x1b\\"
+	mediaWidthCells      = 36
+	mediaHalfRows        = 12 // cell rows; each covers 2 source pixels via ▄
 )
 
 type mediaFetcher func(context.Context, string) ([]byte, error)
 
-// mediaRenderer caches Kitty placements for Post Media. Downloads never happen
-// inside View; callers schedule loadFocusedMedia commands instead.
+// mediaRenderer caches in-grid half-block Media for Posts. Kitty APC escapes are
+// intentionally avoided — they fight Bubble Tea's cursor and ghost on Ghostty.
+// Downloads never happen inside View; callers schedule loadFocusedMedia.
 type mediaRenderer struct {
 	supported bool
 	fetch     mediaFetcher
@@ -38,7 +36,7 @@ type mediaRenderer struct {
 
 func newMediaRenderer() *mediaRenderer {
 	return &mediaRenderer{
-		supported: supportsKittyMedia(),
+		supported: true,
 		fetch:     downloadMedia,
 		cache:     make(map[string]string),
 		loading:   make(map[string]bool),
@@ -77,10 +75,6 @@ func (r *mediaRenderer) store(postID, rendered string) {
 	delete(r.loading, postID)
 }
 
-func supportsKittyMedia() bool {
-	return os.Getenv("TERM_PROGRAM") == "ghostty" || os.Getenv("GHOSTTY_RESOURCES_DIR") != ""
-}
-
 func downloadMedia(ctx context.Context, mediaURL string) ([]byte, error) {
 	client := &http.Client{Timeout: mediaDownloadTimeout}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, mediaURL, nil)
@@ -107,10 +101,9 @@ func downloadMedia(ctx context.Context, mediaURL string) ([]byte, error) {
 	return data, nil
 }
 
-// renderKittyMedia emits a Kitty graphics placement for a downloaded image.
-// An unsupported terminal, failed download, or invalid image intentionally
-// yields no output so the Post text remains readable.
-func renderKittyMedia(ctx context.Context, mediaURL string, supported bool, fetch mediaFetcher) string {
+// renderMedia downloads Media and converts it to truecolor half-block cells so
+// it participates in Bubble Tea layout. Failures yield empty string.
+func renderMedia(ctx context.Context, mediaURL string, supported bool, fetch mediaFetcher) string {
 	if mediaURL == "" || !supported {
 		return ""
 	}
@@ -123,62 +116,48 @@ func renderKittyMedia(ctx context.Context, mediaURL string, supported bool, fetc
 	if err != nil {
 		return ""
 	}
-	return kittyPlacement(mediaURL, picture)
+	return halfBlockArt(picture)
 }
 
-func kittyPlacement(mediaURL string, picture image.Image) string {
+func halfBlockArt(picture image.Image) string {
 	bounds := picture.Bounds()
-	width, height := bounds.Dx(), bounds.Dy()
-	if width <= 0 || height <= 0 {
+	srcW, srcH := bounds.Dx(), bounds.Dy()
+	if srcW <= 0 || srcH <= 0 {
 		return ""
 	}
-	width, height = scaledMediaSize(width, height)
 
-	rgb := make([]byte, 0, width*height*3)
-	for y := 0; y < height; y++ {
-		sourceY := bounds.Min.Y + y*bounds.Dy()/height
-		for x := 0; x < width; x++ {
-			sourceX := bounds.Min.X + x*bounds.Dx()/width
-			red, green, blue, _ := picture.At(sourceX, sourceY).RGBA()
-			rgb = append(rgb, byte(red>>8), byte(green>>8), byte(blue>>8))
+	dstW := mediaWidthCells
+	dstH := mediaHalfRows * 2 // pixel rows before pairing into ▄ cells
+	aspect := float64(srcH) / float64(srcW)
+	if int(float64(dstW)*aspect) < dstH {
+		dstH = max(2, int(float64(dstW)*aspect))
+		if dstH%2 == 1 {
+			dstH++
 		}
 	}
 
-	encoded := base64.StdEncoding.EncodeToString(rgb)
-	imageID := kittyImageID(mediaURL)
-	var output strings.Builder
-	for len(encoded) > 0 {
-		chunkSize := min(len(encoded), 4096)
-		more := 0
-		if chunkSize < len(encoded) {
-			more = 1
+	var b strings.Builder
+	for y := 0; y < dstH; y += 2 {
+		for x := 0; x < dstW; x++ {
+			top := sample(picture, bounds, x, y, dstW, dstH)
+			bottom := sample(picture, bounds, x, y+1, dstW, dstH)
+			tr, tg, tb, _ := top.RGBA()
+			br, bg, bb, _ := bottom.RGBA()
+			fmt.Fprintf(&b, "\x1b[38;2;%d;%d;%dm\x1b[48;2;%d;%d;%dm▄",
+				br>>8, bg>>8, bb>>8,
+				tr>>8, tg>>8, tb>>8,
+			)
 		}
-		if output.Len() == 0 {
-			fmt.Fprintf(&output, "\x1b_Ga=T,f=24,s=%d,v=%d,i=%d,m=%d;%s\x1b\\", width, height, imageID, more, encoded[:chunkSize])
-		} else {
-			fmt.Fprintf(&output, "\x1b_Gm=%d;%s\x1b\\", more, encoded[:chunkSize])
-		}
-		encoded = encoded[chunkSize:]
+		b.WriteString("\x1b[0m\n")
 	}
-
-	rows := min(20, max(1, height*mediaWidthCells/(width*2)))
-	fmt.Fprintf(&output, "\x1b_Ga=p,i=%d,c=%d,r=%d;\x1b\\", imageID, mediaWidthCells, rows)
-	output.WriteString(strings.Repeat("\n", rows))
-	return output.String()
+	return strings.TrimRight(b.String(), "\n")
 }
 
-func scaledMediaSize(width, height int) (int, int) {
-	if width <= maxMediaPixels && height <= maxMediaPixels {
-		return width, height
+func sample(picture image.Image, bounds image.Rectangle, x, y, dstW, dstH int) color.Color {
+	if y >= dstH {
+		y = dstH - 1
 	}
-	if width >= height {
-		return maxMediaPixels, max(1, height*maxMediaPixels/width)
-	}
-	return max(1, width*maxMediaPixels/height), maxMediaPixels
-}
-
-func kittyImageID(mediaURL string) uint32 {
-	hash := fnv.New32a()
-	_, _ = hash.Write([]byte(mediaURL))
-	return hash.Sum32()
+	srcX := bounds.Min.X + x*bounds.Dx()/dstW
+	srcY := bounds.Min.Y + y*bounds.Dy()/dstH
+	return picture.At(srcX, srcY)
 }
