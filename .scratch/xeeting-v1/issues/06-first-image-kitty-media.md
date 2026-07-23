@@ -4,9 +4,9 @@
 
 **Blocked by:** 04 — Live Timeline in Reader.
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] First image of a Media Post renders inline in Ghostty
-- [ ] Additional images on the same Post are not shown in v1
-- [ ] Non-Kitty terminal or failed Media download omits/falls back without crashing; Post text remains
-- [ ] Docs or help note Ghostty 1.3+ as the target host for best Media
+- [x] First image of a Media Post renders inline in Ghostty
+- [x] Additional images on the same Post are not shown in v1
+- [x] Non-Kitty terminal or failed Media download omits/falls back without crashing; Post text remains
+- [x] Docs or help note Ghostty 1.3+ as the target host for best Media

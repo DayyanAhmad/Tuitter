@@ -74,11 +74,12 @@ type Model struct {
 	urlErr      error
 	likePending bool
 	expired     bool
+	media       *mediaRenderer
 }
 
 // NewModel creates a Reader with Focus on the first Post.
 func NewModel(posts []domain.Post) Model {
-	return Model{posts: posts, urlActions: defaultURLActions()}
+	return Model{posts: posts, urlActions: defaultURLActions(), media: newMediaRenderer()}
 }
 
 // NewLiveModel creates a Reader that loads and refreshes its Timeline through
@@ -90,6 +91,7 @@ func NewLiveModel(posts []domain.Post, loader TimelineLoader, likeToggler LikeTo
 		loader:      loader,
 		likeToggler: likeToggler,
 		urlActions:  defaultURLActions(),
+		media:       newMediaRenderer(),
 	}
 }
 
@@ -237,7 +239,7 @@ func (m Model) View() string {
 
 	if m.help {
 		body.WriteString("\n\n")
-		body.WriteString(helpStyle.Render("reader keys\n\nj / ↓  next Post\nk / ↑  previous Post\nl      like/unlike Focused Post\no      open Focused Post URL\ny      copy Focused Post URL\nr      refresh Timeline\n?      close help\nq      quit"))
+		body.WriteString(helpStyle.Render("reader keys\n\nj / ↓  next Post\nk / ↑  previous Post\nl      like/unlike Focused Post\no      open Focused Post URL\ny      copy Focused Post URL\nr      refresh Timeline\n?      close help\nq      quit\n\nMedia looks best in Ghostty 1.3+."))
 	}
 
 	return body.String() + "\n"
@@ -321,5 +323,11 @@ func (m Model) postView(post domain.Post, focused bool) string {
 	header := fmt.Sprintf("%s %s  %s  %s", caret, name, handleStyle.Render(post.Handle), meta.Render(post.RelativeTime))
 	engagement := meta.Render(fmt.Sprintf("↩ %d    ♥ %d", post.ReplyCount, post.LikeCount))
 
-	return header + "\n" + textStyle.Render("  "+post.Text) + "\n" + "  " + engagement
+	view := header + "\n" + textStyle.Render("  "+post.Text) + "\n" + "  " + engagement
+	if m.media != nil {
+		if media := m.media.render(post.ID, post.MediaURL); media != "" {
+			view += "\n  " + media
+		}
+	}
+	return view
 }
