@@ -269,9 +269,8 @@ func (tweet *graphQLTweet) post() domain.Post {
 		URL:          "https://x.com/" + screenName + "/status/" + tweet.ID,
 	}
 	for _, media := range tweet.Legacy.Extended.Media {
-		if media.Type == "photo" {
-			post.MediaURL = media.Image
-			break
+		if media.Type == "photo" && media.Image != "" {
+			post.MediaURLs = append(post.MediaURLs, media.Image)
 		}
 	}
 	return post

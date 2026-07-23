@@ -9,7 +9,7 @@ import (
 
 func TestViewShowsMediaMarkerWithoutGraphics(t *testing.T) {
 	model := NewModel([]domain.Post{
-		{ID: "1", DisplayName: "A", Handle: "@a", Text: "one", MediaURL: "https://example.com/1.jpg"},
+		{ID: "1", DisplayName: "A", Handle: "@a", Text: "one", MediaURLs: []string{"https://example.com/1.jpg"}},
 		{ID: "2", DisplayName: "B", Handle: "@b", Text: "two"},
 	})
 	model.focus = 0

@@ -61,13 +61,24 @@ type LikeToggler interface {
 	ToggleLike(context.Context, string, bool) error
 }
 
+type viewMode int
+
+const (
+	modeTimeline viewMode = iota
+	modeDetail
+)
+
 // Model is the Reader state and its Focus.
 type Model struct {
 	posts       []domain.Post
 	focus       int
+	mode        viewMode
+	mediaIndex  int // Detail carousel index for the Focused Post
 	help        bool
 	loader      TimelineLoader
 	likeToggler LikeToggler
+	fetcher     mediaFetcher
+	seedKitty   func(transmit, placement string) tea.Cmd
 	urlActions  urlActions
 	loadErr     error
 	likeErr     error
@@ -76,11 +87,19 @@ type Model struct {
 	expired     bool
 	width       int
 	height      int
+	mediaGen    uint64
+	nextImageID uint32
+	active      activeMedia
 }
 
 // NewModel creates a Reader with Focus on the first Post.
 func NewModel(posts []domain.Post) Model {
-	return Model{posts: posts, urlActions: defaultURLActions()}
+	return Model{
+		posts:       posts,
+		urlActions:  defaultURLActions(),
+		seedKitty:   defaultSeedKitty,
+		nextImageID: 100,
+	}
 }
 
 // NewLiveModel creates a Reader that loads and refreshes its Timeline through
@@ -91,7 +110,10 @@ func NewLiveModel(posts []domain.Post, loader TimelineLoader, likeToggler LikeTo
 		posts:       posts,
 		loader:      loader,
 		likeToggler: likeToggler,
+		fetcher:     newHTTPMediaFetcher(),
 		urlActions:  defaultURLActions(),
+		seedKitty:   defaultSeedKitty,
+		nextImageID: 100,
 	}
 }
 
@@ -114,6 +136,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.focus = max(0, len(m.posts)-1)
 		}
 		m.loadErr = nil
+		m.active = activeMedia{}
+		return m.reloadMedia()
+	}
+
+	if ready, ok := msg.(mediaReadyMsg); ok {
+		return m.applyMediaReady(ready)
+	}
+	if _, ok := msg.(kittySeededMsg); ok {
 		return m, nil
 	}
 
@@ -148,7 +178,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if size, ok := msg.(tea.WindowSizeMsg); ok {
 		m.width = size.Width
 		m.height = size.Height
-		return m, nil
+		m.active = activeMedia{}
+		return m.reloadMedia()
 	}
 
 	key, ok := msg.(tea.KeyMsg)
@@ -168,16 +199,46 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	case "?":
 		m.help = !m.help
+	case "enter":
+		if m.mode == modeTimeline && len(m.posts) > 0 {
+			m.mode = modeDetail
+			m.mediaIndex = 0
+			m.active = activeMedia{}
+			return m.reloadMedia()
+		}
+	case "esc":
+		if m.mode == modeDetail {
+			m.mode = modeTimeline
+			m.mediaIndex = 0
+			m.active = activeMedia{}
+			return m.reloadMedia()
+		}
+	case "n":
+		if m.mode == modeDetail {
+			m.cycleMedia(1)
+			m.active = activeMedia{}
+			return m.reloadMedia()
+		}
+	case "p":
+		if m.mode == modeDetail {
+			m.cycleMedia(-1)
+			m.active = activeMedia{}
+			return m.reloadMedia()
+		}
 	case "j", "down":
-		if m.focus < len(m.posts)-1 {
+		if m.mode == modeTimeline && m.focus < len(m.posts)-1 {
 			m.focus++
+			m.active = activeMedia{}
+			return m.reloadMedia()
 		}
 	case "k", "up":
-		if m.focus > 0 {
+		if m.mode == modeTimeline && m.focus > 0 {
 			m.focus--
+			m.active = activeMedia{}
+			return m.reloadMedia()
 		}
 	case "r":
-		if m.loader != nil {
+		if m.mode == modeTimeline && m.loader != nil {
 			return m, m.loadTimeline()
 		}
 	case "l":
@@ -203,13 +264,28 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// View renders the Reader chrome and a page of Timeline Posts around Focus.
+func (m *Model) cycleMedia(delta int) {
+	if m.focus < 0 || m.focus >= len(m.posts) {
+		return
+	}
+	n := len(m.posts[m.focus].MediaURLs)
+	if n == 0 {
+		return
+	}
+	m.mediaIndex = (m.mediaIndex + delta%n + n) % n
+}
+
+// View renders the Reader chrome and either the Timeline page or Detail.
 func (m Model) View() string {
 	var body strings.Builder
 
 	body.WriteString(brandStyle.Render("xeeting"))
 	body.WriteString("\n")
-	body.WriteString(viewStyle.Render("home"))
+	if m.mode == modeDetail {
+		body.WriteString(viewStyle.Render("detail"))
+	} else {
+		body.WriteString(viewStyle.Render("home"))
+	}
 	body.WriteString("\n\n")
 
 	if m.expired {
@@ -230,26 +306,57 @@ func (m Model) View() string {
 		body.WriteString("\n\n")
 	}
 
-	start, end := m.visibleRange()
-	for index := start; index < end; index++ {
-		body.WriteString(m.postView(m.posts[index], index == m.focus))
-		if index < end-1 {
-			body.WriteString("\n\n")
+	if m.mode == modeDetail {
+		body.WriteString(m.detailView())
+	} else {
+		start, end := m.visibleRange()
+		for index := start; index < end; index++ {
+			body.WriteString(m.postView(m.posts[index], index == m.focus))
+			if index < end-1 {
+				body.WriteString("\n\n")
+			}
 		}
 	}
 
-	if len(m.posts) > 0 {
-		fmt.Fprintf(&body, "\n\n%s", footerStyle.Render(fmt.Sprintf("%d/%d  ·  l like  ·  o open  ·  y copy  ·  r refresh  ·  ? help  ·  q quit", m.focus+1, len(m.posts))))
-	} else {
-		body.WriteString("\n\n" + footerStyle.Render("0/0  ·  l like  ·  o open  ·  y copy  ·  r refresh  ·  ? help  ·  q quit"))
-	}
+	body.WriteString("\n\n" + footerStyle.Render(m.footerText()))
 
 	if m.help {
 		body.WriteString("\n\n")
-		body.WriteString(helpStyle.Render("reader keys\n\nj / ↓  next Post\nk / ↑  previous Post\nl      like/unlike Focused Post\no      open Focused Post URL\ny      copy Focused Post URL\nr      refresh Timeline\n?      close help\nq      quit"))
+		body.WriteString(helpStyle.Render(m.helpText()))
 	}
 
 	return body.String() + "\n"
+}
+
+func (m Model) footerText() string {
+	if m.mode == modeDetail {
+		media := "0/0"
+		if len(m.posts) > 0 {
+			n := len(m.posts[m.focus].MediaURLs)
+			if n > 0 {
+				media = fmt.Sprintf("%d/%d", m.mediaIndex+1, n)
+			}
+		}
+		return fmt.Sprintf("%s  ·  n/p media  ·  l like  ·  o open  ·  y copy  ·  esc back  ·  ? help  ·  q quit", media)
+	}
+	if len(m.posts) > 0 {
+		return fmt.Sprintf("%d/%d  ·  enter detail  ·  l like  ·  o open  ·  y copy  ·  r refresh  ·  ? help  ·  q quit", m.focus+1, len(m.posts))
+	}
+	return "0/0  ·  enter detail  ·  l like  ·  o open  ·  y copy  ·  r refresh  ·  ? help  ·  q quit"
+}
+
+func (m Model) helpText() string {
+	if m.mode == modeDetail {
+		return "detail keys\n\nn / p  next/previous Media\nl      like/unlike Post\no      open Post URL\ny      copy Post URL\nesc    back to Timeline\n?      close help\nq      quit"
+	}
+	return "reader keys\n\nj / ↓  next Post\nk / ↑  previous Post\nenter  open Detail\nl      like/unlike Focused Post\no      open Focused Post URL\ny      copy Focused Post URL\nr      refresh Timeline\n?      close help\nq      quit"
+}
+
+func (m Model) detailView() string {
+	if len(m.posts) == 0 || m.focus < 0 || m.focus >= len(m.posts) {
+		return metaStyle.Render("No Post")
+	}
+	return m.postView(m.posts[m.focus], true)
 }
 
 // visibleRange returns the inclusive-exclusive Post slice for the current page.
@@ -342,6 +449,9 @@ func (m Model) runURLAction(action func(string) error) (tea.Model, tea.Cmd) {
 func (m Model) expireSession() Model {
 	m.posts = nil
 	m.focus = 0
+	m.mode = modeTimeline
+	m.mediaIndex = 0
+	m.active = activeMedia{}
 	m.loadErr = nil
 	m.likeErr = nil
 	m.urlErr = nil
@@ -374,8 +484,8 @@ func (m Model) postView(post domain.Post, focused bool) string {
 	engagement := meta.Render(fmt.Sprintf("%s %d · Reply %d", likeLabel, post.LikeCount, post.ReplyCount))
 
 	view := header + "\n" + textStyle.Render("  "+post.Text) + "\n" + "  " + engagement
-	if post.MediaURL != "" {
-		view += "\n  " + meta.Render(mediaMarker)
+	if line := m.mediaLine(post.ID, focused); line != "" {
+		view += "\n  " + line
 	}
 	return view
 }

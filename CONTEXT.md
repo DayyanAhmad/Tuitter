@@ -29,7 +29,7 @@ A Session-backed favorite on a Post. In v1 the Reader can toggle Like/unlike; it
 _Avoid_: Favorite (except when quoting X’s API), heart, engagement (broader than Like)
 
 **Media**:
-An image (or set of images) attached to a Post and shown inline in the Reader when the host terminal can display it. In v1 only the first image of a Post is shown.
+An image attached to a Post. Crisp inline Media uses Kitty unicode placeholders in the Reader grid (not raw APC mid-redraw).
 _Avoid_: Attachment, photo, graphic (except when quoting protocols)
 
 **Session store**:
@@ -37,8 +37,12 @@ The local encrypted copy of Session cookies on the user's machine, created from 
 _Avoid_: Config (too vague), keychain (unless we actually use the OS keychain), env
 
 **Focus**:
-The single Post currently selected in the Timeline for keyboard actions (e.g. Like) and stronger visual highlight.
+The single Post currently selected in the Timeline for keyboard actions (e.g. Like) and stronger visual highlight. On the Timeline page, crisp Media (if any) is shown only for Focus.
 _Avoid_: Cursor, selection (ok informally), active tweet
+
+**Detail**:
+A single-Post view entered from the Timeline. Shows that Post’s Media carousel (cycle images). Replies are deferred.
+_Avoid_: Thread (implies replies), modal, expand
 
 **Post URL**:
 The canonical https link to a Post on x.com. In v1 the Reader can open it in the browser and/or copy it from Focus.

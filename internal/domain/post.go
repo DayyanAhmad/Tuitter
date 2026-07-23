@@ -10,6 +10,6 @@ type Post struct {
 	LikeCount    int
 	ReplyCount   int
 	Liked        bool
-	MediaURL     string // first image only; empty if none
-	URL          string // Post URL on x.com
+	MediaURLs    []string // photo URLs in source order; empty if none
+	URL          string   // Post URL on x.com
 }

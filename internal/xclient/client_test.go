@@ -60,8 +60,17 @@ func TestLoadHomeTimelineMapsFixtureAndAuthenticatesRequest(t *testing.T) {
 	if first.LikeCount != 10 || first.ReplyCount != 1 || !first.Liked {
 		t.Errorf("first engagement = %+v", first)
 	}
-	if first.MediaURL != "https://pbs.twimg.com/1.jpg" || first.URL != "https://x.com/alice/status/1" {
-		t.Errorf("first media/url = %+v", first)
+	if first.URL != "https://x.com/alice/status/1" {
+		t.Errorf("first URL = %q", first.URL)
+	}
+	wantMedia := []string{"https://pbs.twimg.com/1.jpg", "https://pbs.twimg.com/2.jpg"}
+	if len(first.MediaURLs) != len(wantMedia) {
+		t.Fatalf("first MediaURLs = %#v, want %#v", first.MediaURLs, wantMedia)
+	}
+	for i, url := range wantMedia {
+		if first.MediaURLs[i] != url {
+			t.Errorf("MediaURLs[%d] = %q, want %q", i, first.MediaURLs[i], url)
+		}
 	}
 	if first.RelativeTime == "" {
 		t.Error("first RelativeTime is empty")

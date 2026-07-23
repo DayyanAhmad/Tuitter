@@ -1,0 +1,59 @@
+package kittyimg
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+func TestBuildUnicodePayloadUsesTransmitThenVirtualPlacement(t *testing.T) {
+	png, err := os.ReadFile("../../testdata/spike.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	payload, err := Build(png, 42, 40, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if strings.Contains(payload.Transmit, "a=T") {
+		t.Fatal("transmit must not use a=T (cursor placement)")
+	}
+	if !strings.Contains(payload.Transmit, "i=42") {
+		t.Fatalf("transmit missing image id:\n%q", truncate(payload.Transmit, 120))
+	}
+	if !strings.Contains(payload.Transmit, "f=100") {
+		t.Fatal("transmit should send PNG (f=100)")
+	}
+	wantPlace := "\x1b_Ga=p,U=1,i=42,c=40,r=20,q=2\x1b\\"
+	if payload.Placement != wantPlace {
+		t.Fatalf("placement = %q, want %q", payload.Placement, wantPlace)
+	}
+	if !strings.Contains(payload.Placeholders, "\U0010EEEE") {
+		t.Fatal("placeholders missing U+10EEEE")
+	}
+	if strings.Contains(payload.Placeholders, "\x1b_G") {
+		t.Fatal("placeholders must not include APC")
+	}
+	if strings.Contains(payload.Placeholders, "\x1b[s") || strings.Contains(payload.Placeholders, "\x1b[u") {
+		t.Fatal("placeholders must not save/restore cursor")
+	}
+	// Image id 42 → RGB(0,0,42)
+	if !strings.Contains(payload.Placeholders, "\x1b[38;2;0;0;42m") {
+		t.Fatalf("placeholders missing FG id encoding:\n%q", truncate(payload.Placeholders, 80))
+	}
+}
+
+func TestClearAllSequence(t *testing.T) {
+	if ClearAll() != "\x1b_Ga=d\x1b\\" {
+		t.Fatalf("ClearAll = %q", ClearAll())
+	}
+}
+
+func truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "…"
+}
