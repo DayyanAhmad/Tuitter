@@ -4,9 +4,9 @@
 
 **Blocked by:** 01 — Static Reader chrome; 02 — Session store + import; 03 — X client: home Timeline.
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Valid Session → Reader shows live home Timeline Posts (not fixtures)
-- [ ] Refresh reloads Timeline on demand
-- [ ] Network failure on refresh preserves last good Timeline and shows a non-blocking error
-- [ ] Missing Session routes the user into import rather than a fake logged-in Timeline
+- [x] Valid Session → Reader shows live home Timeline Posts (not fixtures)
+- [x] Refresh reloads Timeline on demand
+- [x] Network failure on refresh preserves last good Timeline and shows a non-blocking error
+- [x] Missing Session routes the user into import rather than a fake logged-in Timeline
