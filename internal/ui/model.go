@@ -75,6 +75,8 @@ type Model struct {
 	likePending bool
 	expired     bool
 	media       *mediaRenderer
+	width       int
+	height      int
 }
 
 // NewModel creates a Reader with Focus on the first Post.
@@ -152,6 +154,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
+	if size, ok := msg.(tea.WindowSizeMsg); ok {
+		m.width = size.Width
+		m.height = size.Height
+		return m, nil
+	}
+
 	key, ok := msg.(tea.KeyMsg)
 	if !ok {
 		return m, nil
@@ -206,7 +214,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// View renders the Reader chrome and only the Focused Post (spacious single-card).
+// View renders the Reader chrome and a page of Timeline Posts around Focus.
 func (m Model) View() string {
 	var body strings.Builder
 
@@ -238,8 +246,15 @@ func (m Model) View() string {
 		body.WriteString("\n\n")
 	}
 
+	start, end := m.visibleRange()
+	for index := start; index < end; index++ {
+		body.WriteString(m.postView(m.posts[index], index == m.focus))
+		if index < end-1 {
+			body.WriteString("\n\n")
+		}
+	}
+
 	if len(m.posts) > 0 {
-		body.WriteString(m.postView(m.posts[m.focus], true))
 		fmt.Fprintf(&body, "\n\n%s", footerStyle.Render(fmt.Sprintf("%d/%d  ·  l like  ·  o open  ·  y copy  ·  r refresh  ·  ? help  ·  q quit", m.focus+1, len(m.posts))))
 	} else {
 		body.WriteString("\n\n" + footerStyle.Render("0/0  ·  l like  ·  o open  ·  y copy  ·  r refresh  ·  ? help  ·  q quit"))
@@ -251,6 +266,40 @@ func (m Model) View() string {
 	}
 
 	return body.String() + "\n"
+}
+
+// visibleRange returns the inclusive-exclusive Post slice for the current page.
+// Keeps Focus on-screen while limiting how many Posts Bubble Tea redraws.
+func (m Model) visibleRange() (start, end int) {
+	n := len(m.posts)
+	if n == 0 {
+		return 0, 0
+	}
+	page := m.pageSize()
+	if page >= n {
+		return 0, n
+	}
+	start = m.focus - page/2
+	if start < 0 {
+		start = 0
+	}
+	end = start + page
+	if end > n {
+		end = n
+		start = max(0, end-page)
+	}
+	return start, end
+}
+
+func (m Model) pageSize() int {
+	// Spacious cards: header + text + engagement (+ optional Media rows) ≈ 6–10 lines.
+	const chromeLines = 6
+	const linesPerPost = 7
+	if m.height > chromeLines+linesPerPost {
+		size := (m.height - chromeLines) / linesPerPost
+		return min(8, max(3, size))
+	}
+	return 5
 }
 
 type timelineLoadedMsg struct {

@@ -15,6 +15,7 @@ func TestViewRendersOnlyFocusedPostMedia(t *testing.T) {
 		{ID: "3", DisplayName: "C", Handle: "@c", Text: "three", MediaURL: "https://example.com/3.jpg"},
 	})
 	model.focus = 1
+	model.height = 40
 	model.media = &mediaRenderer{
 		supported: true,
 		cache: map[string]string{
@@ -22,6 +23,7 @@ func TestViewRendersOnlyFocusedPostMedia(t *testing.T) {
 			"2": "MEDIA-TWO",
 			"3": "MEDIA-THREE",
 		},
+		loading: map[string]bool{},
 	}
 
 	view := model.View()
@@ -54,19 +56,36 @@ func TestViewDoesNotFetchMediaSynchronously(t *testing.T) {
 	}
 }
 
-func TestViewShowsOnlyFocusedPost(t *testing.T) {
-	model := NewModel([]domain.Post{
-		{ID: "1", DisplayName: "Alice", Handle: "@a", Text: "first body"},
-		{ID: "2", DisplayName: "Bob", Handle: "@b", Text: "second body"},
-	})
-	model.focus = 1
+func TestViewShowsPageAroundFocus(t *testing.T) {
+	posts := make([]domain.Post, 10)
+	for i := range posts {
+		posts[i] = domain.Post{
+			ID:          string(rune('a' + i)),
+			DisplayName: "User" + string(rune('A'+i)),
+			Handle:      "@u" + string(rune('a'+i)),
+			Text:        "body-" + string(rune('a'+i)),
+		}
+	}
+	model := NewModel(posts)
+	model.focus = 5
+	model.height = 40 // pageSize ~5–8
 
 	view := model.View()
-	if strings.Contains(view, "Alice") || strings.Contains(view, "first body") {
-		t.Fatalf("View showed non-Focused Post:\n%s", view)
-	}
-	if !strings.Contains(view, "Bob") || !strings.Contains(view, "second body") {
+	if !strings.Contains(view, "body-f") {
 		t.Fatalf("View missing Focused Post:\n%s", view)
+	}
+	if !strings.Contains(view, "body-e") && !strings.Contains(view, "body-g") {
+		t.Fatalf("View should show neighbors around Focus:\n%s", view)
+	}
+	// Far posts outside a normal page should not all appear.
+	farCount := 0
+	for _, marker := range []string{"body-a", "body-b", "body-i", "body-j"} {
+		if strings.Contains(view, marker) {
+			farCount++
+		}
+	}
+	if farCount > 2 {
+		t.Fatalf("View showed too many far Posts (page should clip):\n%s", view)
 	}
 }
 
@@ -100,4 +119,3 @@ func TestFocusChangeSchedulesMediaLoad(t *testing.T) {
 	}
 	_, _ = updated.Update(msg)
 }
-
