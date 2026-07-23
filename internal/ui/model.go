@@ -103,7 +103,7 @@ func (m Model) Init() tea.Cmd {
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if loaded, ok := msg.(timelineLoadedMsg); ok {
 		if errors.Is(loaded.err, xclient.ErrSessionExpired) {
-			return m.expireSession(), nil
+			return m.expireSession(), tea.Quit
 		}
 		if loaded.err != nil {
 			m.loadErr = loaded.err
@@ -120,7 +120,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if toggled, ok := msg.(likeToggledMsg); ok {
 		m.likePending = false
 		if errors.Is(toggled.err, xclient.ErrSessionExpired) {
-			return m.expireSession(), nil
+			return m.expireSession(), tea.Quit
 		}
 		if toggled.err != nil {
 			for index := range m.posts {
@@ -308,6 +308,12 @@ func (m Model) expireSession() Model {
 	m.likePending = false
 	m.expired = true
 	return m
+}
+
+// SessionExpired reports whether the Reader stopped because X rejected its
+// Session. The application uses it to return to the Session import flow.
+func (m Model) SessionExpired() bool {
+	return m.expired
 }
 
 func (m Model) postView(post domain.Post, focused bool) string {

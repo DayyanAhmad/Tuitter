@@ -17,20 +17,53 @@ import (
 )
 
 func main() {
-	authToken, ct0, err := loadOrImportSession(os.Stdin, os.Stdout)
-	if err != nil {
+	if err := runReader(os.Stdin, os.Stdout, func(authToken, ct0 string) (tea.Model, error) {
+		loader := timelineLoader{
+			client:  xclient.New(nil, ""),
+			session: xclient.Session{AuthToken: authToken, CT0: ct0},
+		}
+		program := tea.NewProgram(ui.NewLiveModel(nil, loader, loader), tea.WithAltScreen())
+		return program.Run()
+	}); err != nil {
 		fmt.Fprintln(os.Stderr, "xeeting:", err)
 		os.Exit(1)
 	}
+}
 
-	loader := timelineLoader{
-		client:  xclient.New(nil, ""),
-		session: xclient.Session{AuthToken: authToken, CT0: ct0},
-	}
-	program := tea.NewProgram(ui.NewLiveModel(nil, loader, loader), tea.WithAltScreen())
-	if _, err := program.Run(); err != nil {
-		fmt.Fprintln(os.Stderr, "xeeting:", err)
-		os.Exit(1)
+type readerStarter func(authToken, ct0 string) (tea.Model, error)
+
+type sessionExpiryReporter interface {
+	SessionExpired() bool
+}
+
+func runReader(input io.Reader, output io.Writer, start readerStarter) error {
+	reader := bufio.NewReader(input)
+	forceImport := false
+	for {
+		var authToken, ct0 string
+		var err error
+		if forceImport {
+			authToken, ct0, err = importSession(reader, output)
+		} else {
+			authToken, ct0, err = loadOrImportSession(reader, output)
+		}
+		if err != nil {
+			return err
+		}
+
+		model, err := start(authToken, ct0)
+		if err != nil {
+			return err
+		}
+		expired, ok := model.(sessionExpiryReporter)
+		if !ok || !expired.SessionExpired() {
+			return nil
+		}
+		if err := session.Clear(); err != nil {
+			return fmt.Errorf("clear expired Session: %w", err)
+		}
+		fmt.Fprintln(output, "Session expired. Session cookies must be re-imported.")
+		forceImport = true
 	}
 }
 
@@ -43,6 +76,10 @@ func loadOrImportSession(input io.Reader, output io.Writer) (authToken, ct0 stri
 		return "", "", fmt.Errorf("load Session: %w", err)
 	}
 
+	return importSession(input, output)
+}
+
+func importSession(input io.Reader, output io.Writer) (authToken, ct0 string, err error) {
 	fmt.Fprintln(output, "No Session store found. Import your X web cookies.")
 	reader := bufio.NewReader(input)
 	authToken, err = promptCookie(reader, output, "auth_token")

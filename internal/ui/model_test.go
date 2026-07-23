@@ -92,6 +92,19 @@ func TestSessionExpiryDisablesRefresh(t *testing.T) {
 	}
 }
 
+func TestSessionExpiryQuitsReaderForReimport(t *testing.T) {
+	model := NewLiveModel(nil, fakeTimelineLoader{err: xclient.ErrSessionExpired}, nil)
+
+	message := model.Init()()
+	_, quit := model.Update(message)
+	if quit == nil {
+		t.Fatal("Session expiry must quit the Reader so the user can re-import cookies")
+	}
+	if _, ok := quit().(tea.QuitMsg); !ok {
+		t.Fatalf("quit command message = %T, want tea.QuitMsg", quit())
+	}
+}
+
 func TestLikeOptimisticallyTogglesFocusedPost(t *testing.T) {
 	model := NewLiveModel([]domain.Post{{ID: "one", LikeCount: 2}}, nil, fakeLikeToggler{})
 

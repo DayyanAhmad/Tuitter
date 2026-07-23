@@ -108,6 +108,19 @@ func Load() (authToken, ct0 string, err error) {
 	return stored.AuthToken, stored.CT0, nil
 }
 
+// Clear removes the encrypted Session cookies while retaining the encryption
+// key for a subsequent import.
+func Clear() error {
+	dir, err := sessionDirectory()
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(filepath.Join(dir, storeFileName)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove encrypted session: %w", err)
+	}
+	return nil
+}
+
 func sessionDirectory() (string, error) {
 	configDir, err := os.UserConfigDir()
 	if err != nil {

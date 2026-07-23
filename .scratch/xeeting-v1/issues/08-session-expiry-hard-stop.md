@@ -4,9 +4,9 @@
 
 **Blocked by:** 04 — Live Timeline in Reader.
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Auth rejection on Timeline load or refresh triggers hard-stop + re-import path
-- [ ] Auth rejection on Like triggers the same Session expiry handling
-- [ ] User cannot continue browsing as if still authenticated after expiry
-- [ ] Message explains that Session cookies must be re-imported
+- [x] Auth rejection on Timeline load or refresh triggers hard-stop + re-import path
+- [x] Auth rejection on Like triggers the same Session expiry handling
+- [x] User cannot continue browsing as if still authenticated after expiry
+- [x] Message explains that Session cookies must be re-imported
