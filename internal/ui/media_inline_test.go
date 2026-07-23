@@ -72,7 +72,7 @@ func TestStaleMediaReadyIsIgnored(t *testing.T) {
 	model.focus = 0
 
 	stale := mediaReadyMsg{
-		gen: 4, postID: "1", index: 0, url: "https://example.com/1.jpg",
+		generation: 4, postID: "1", index: 0, url: "https://example.com/1.jpg",
 		payload: kittyimg.Payload{Placeholders: "STALE"},
 	}
 	updated, _ := model.Update(stale)

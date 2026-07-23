@@ -14,20 +14,18 @@ type activeMedia struct {
 	index        int
 	url          string
 	placeholders string
-	transmit     string
-	placement    string
 	ready        bool
 	loading      bool
 	err          error
 }
 
 type mediaReadyMsg struct {
-	gen     uint64
-	postID  string
-	index   int
-	url     string
-	payload kittyimg.Payload
-	err     error
+	generation uint64
+	postID     string
+	index      int
+	url        string
+	payload    kittyimg.Payload
+	err        error
 }
 
 type kittySeededMsg struct{}
@@ -94,7 +92,7 @@ func (m Model) reloadMedia() (Model, tea.Cmd) {
 	}
 
 	m.mediaGen++
-	gen := m.mediaGen
+	generation := m.mediaGen
 	cols, rows := m.mediaCells()
 	m.nextImageID++
 	imageID := m.nextImageID
@@ -109,10 +107,10 @@ func (m Model) reloadMedia() (Model, tea.Cmd) {
 	return m, func() tea.Msg {
 		png, err := fetcher.FetchPNG(context.Background(), url)
 		if err != nil {
-			return mediaReadyMsg{gen: gen, postID: postID, index: index, url: url, err: err}
+			return mediaReadyMsg{generation: generation, postID: postID, index: index, url: url, err: err}
 		}
 		payload, err := kittyimg.Build(png, imageID, cols, rows)
-		return mediaReadyMsg{gen: gen, postID: postID, index: index, url: url, payload: payload, err: err}
+		return mediaReadyMsg{generation: generation, postID: postID, index: index, url: url, payload: payload, err: err}
 	}
 }
 
@@ -124,7 +122,7 @@ func (m Model) clearKitty() tea.Cmd {
 }
 
 func (m Model) applyMediaReady(msg mediaReadyMsg) (Model, tea.Cmd) {
-	if msg.gen != m.mediaGen {
+	if msg.generation != m.mediaGen {
 		return m, nil
 	}
 	m.active.loading = false
@@ -137,8 +135,6 @@ func (m Model) applyMediaReady(msg mediaReadyMsg) (Model, tea.Cmd) {
 	m.active.err = nil
 	m.active.ready = true
 	m.active.placeholders = msg.payload.Placeholders
-	m.active.transmit = msg.payload.Transmit
-	m.active.placement = msg.payload.Placement
 	seed := m.seedKitty
 	if seed == nil {
 		seed = defaultSeedKitty

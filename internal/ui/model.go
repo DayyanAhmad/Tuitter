@@ -384,12 +384,16 @@ func (m Model) visibleRange() (start, end int) {
 
 func (m Model) pageSize() int {
 	const chromeLines = 6
-	const linesPerPost = 7
+	linesPerPost := 7
+	if m.active.ready || m.active.loading {
+		_, rows := m.mediaCells()
+		linesPerPost = 7 + rows
+	}
 	if m.height > chromeLines+linesPerPost {
 		size := (m.height - chromeLines) / linesPerPost
-		return min(8, max(3, size))
+		return min(8, max(1, size))
 	}
-	return 5
+	return 1
 }
 
 type timelineLoadedMsg struct {
@@ -485,7 +489,15 @@ func (m Model) postView(post domain.Post, focused bool) string {
 
 	view := header + "\n" + textStyle.Render("  "+post.Text) + "\n" + "  " + engagement
 	if line := m.mediaLine(post.ID, focused); line != "" {
-		view += "\n  " + line
+		view += "\n" + indentLines("  ", line)
 	}
 	return view
+}
+
+func indentLines(prefix, block string) string {
+	lines := strings.Split(block, "\n")
+	for i, line := range lines {
+		lines[i] = prefix + line
+	}
+	return strings.Join(lines, "\n")
 }
