@@ -27,7 +27,7 @@ func main() {
 		client:  xclient.New(nil, ""),
 		session: xclient.Session{AuthToken: authToken, CT0: ct0},
 	}
-	program := tea.NewProgram(ui.NewLiveModel(nil, loader), tea.WithAltScreen())
+	program := tea.NewProgram(ui.NewLiveModel(nil, loader, loader), tea.WithAltScreen())
 	if _, err := program.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "xeeting:", err)
 		os.Exit(1)
@@ -75,4 +75,8 @@ type timelineLoader struct {
 
 func (l timelineLoader) LoadHomeTimeline(ctx context.Context) ([]domain.Post, error) {
 	return l.client.LoadHomeTimeline(ctx, l.session)
+}
+
+func (l timelineLoader) ToggleLike(ctx context.Context, postID string, liked bool) error {
+	return l.client.ToggleLike(ctx, l.session, postID, liked)
 }

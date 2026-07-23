@@ -55,14 +55,23 @@ type TimelineLoader interface {
 	LoadHomeTimeline(context.Context) ([]domain.Post, error)
 }
 
+// LikeToggler toggles a Like on a Post. It lets the UI remain independent of
+// X's HTTP and Session details.
+type LikeToggler interface {
+	ToggleLike(context.Context, string, bool) error
+}
+
 // Model is the Reader state and its Focus.
 type Model struct {
-	posts   []domain.Post
-	focus   int
-	help    bool
-	loader  TimelineLoader
-	loadErr error
-	expired bool
+	posts       []domain.Post
+	focus       int
+	help        bool
+	loader      TimelineLoader
+	likeToggler LikeToggler
+	loadErr     error
+	likeErr     error
+	likePending bool
+	expired     bool
 }
 
 // NewModel creates a Reader with Focus on the first Post.
@@ -71,9 +80,10 @@ func NewModel(posts []domain.Post) Model {
 }
 
 // NewLiveModel creates a Reader that loads and refreshes its Timeline through
-// loader. Initial Posts may be supplied while a refresh is in progress.
-func NewLiveModel(posts []domain.Post, loader TimelineLoader) Model {
-	return Model{posts: posts, loader: loader}
+// loader and toggles Likes through likeToggler. Initial Posts may be supplied
+// while a refresh is in progress.
+func NewLiveModel(posts []domain.Post, loader TimelineLoader, likeToggler LikeToggler) Model {
+	return Model{posts: posts, loader: loader, likeToggler: likeToggler}
 }
 
 func (m Model) Init() tea.Cmd {
@@ -84,11 +94,7 @@ func (m Model) Init() tea.Cmd {
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if loaded, ok := msg.(timelineLoadedMsg); ok {
 		if errors.Is(loaded.err, xclient.ErrSessionExpired) {
-			m.posts = nil
-			m.focus = 0
-			m.loadErr = nil
-			m.expired = true
-			return m, nil
+			return m.expireSession(), nil
 		}
 		if loaded.err != nil {
 			m.loadErr = loaded.err
@@ -99,6 +105,29 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.focus = max(0, len(m.posts)-1)
 		}
 		m.loadErr = nil
+		return m, nil
+	}
+
+	if toggled, ok := msg.(likeToggledMsg); ok {
+		m.likePending = false
+		if errors.Is(toggled.err, xclient.ErrSessionExpired) {
+			return m.expireSession(), nil
+		}
+		if toggled.err != nil {
+			for index := range m.posts {
+				if m.posts[index].ID != toggled.postID {
+					continue
+				}
+				m.posts[index].Liked = toggled.liked
+				if toggled.liked {
+					m.posts[index].LikeCount++
+				} else {
+					m.posts[index].LikeCount = max(0, m.posts[index].LikeCount-1)
+				}
+				break
+			}
+			m.likeErr = toggled.err
+		}
 		return m, nil
 	}
 
@@ -131,6 +160,20 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.loader != nil {
 			return m, m.loadTimeline()
 		}
+	case "l":
+		if m.likeToggler != nil && !m.likePending && len(m.posts) > 0 {
+			post := &m.posts[m.focus]
+			liked := post.Liked
+			post.Liked = !liked
+			if post.Liked {
+				post.LikeCount++
+			} else {
+				post.LikeCount = max(0, post.LikeCount-1)
+			}
+			m.likeErr = nil
+			m.likePending = true
+			return m, m.toggleLike(post.ID, liked)
+		}
 	}
 
 	return m, nil
@@ -154,6 +197,10 @@ func (m Model) View() string {
 		body.WriteString(errorStyle.Render("Could not refresh Timeline: " + m.loadErr.Error()))
 		body.WriteString("\n\n")
 	}
+	if m.likeErr != nil {
+		body.WriteString(errorStyle.Render("Could not update Like: " + m.likeErr.Error()))
+		body.WriteString("\n\n")
+	}
 
 	for index, post := range m.posts {
 		body.WriteString(m.postView(post, index == m.focus))
@@ -163,14 +210,14 @@ func (m Model) View() string {
 	}
 
 	if len(m.posts) > 0 {
-		fmt.Fprintf(&body, "\n\n%s", footerStyle.Render(fmt.Sprintf("%d/%d  ·  r refresh  ·  ? help  ·  q quit", m.focus+1, len(m.posts))))
+		fmt.Fprintf(&body, "\n\n%s", footerStyle.Render(fmt.Sprintf("%d/%d  ·  l like  ·  r refresh  ·  ? help  ·  q quit", m.focus+1, len(m.posts))))
 	} else {
-		body.WriteString("\n\n" + footerStyle.Render("0/0  ·  r refresh  ·  ? help  ·  q quit"))
+		body.WriteString("\n\n" + footerStyle.Render("0/0  ·  l like  ·  r refresh  ·  ? help  ·  q quit"))
 	}
 
 	if m.help {
 		body.WriteString("\n\n")
-		body.WriteString(helpStyle.Render("reader keys\n\nj / ↓  next Post\nk / ↑  previous Post\nr      refresh Timeline\n?      close help\nq      quit"))
+		body.WriteString(helpStyle.Render("reader keys\n\nj / ↓  next Post\nk / ↑  previous Post\nl      like/unlike Focused Post\nr      refresh Timeline\n?      close help\nq      quit"))
 	}
 
 	return body.String() + "\n"
@@ -181,6 +228,12 @@ type timelineLoadedMsg struct {
 	err   error
 }
 
+type likeToggledMsg struct {
+	postID string
+	liked  bool
+	err    error
+}
+
 func (m Model) loadTimeline() tea.Cmd {
 	if m.loader == nil {
 		return nil
@@ -189,6 +242,23 @@ func (m Model) loadTimeline() tea.Cmd {
 		posts, err := m.loader.LoadHomeTimeline(context.Background())
 		return timelineLoadedMsg{posts: posts, err: err}
 	}
+}
+
+func (m Model) toggleLike(postID string, liked bool) tea.Cmd {
+	return func() tea.Msg {
+		err := m.likeToggler.ToggleLike(context.Background(), postID, liked)
+		return likeToggledMsg{postID: postID, liked: liked, err: err}
+	}
+}
+
+func (m Model) expireSession() Model {
+	m.posts = nil
+	m.focus = 0
+	m.loadErr = nil
+	m.likeErr = nil
+	m.likePending = false
+	m.expired = true
+	return m
 }
 
 func (m Model) postView(post domain.Post, focused bool) string {

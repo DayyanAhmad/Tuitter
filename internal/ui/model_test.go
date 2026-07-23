@@ -49,7 +49,7 @@ func TestModelFocusMovesWithArrowsAndStaysBounded(t *testing.T) {
 
 func TestRefreshFailurePreservesPostsAndShowsError(t *testing.T) {
 	original := []domain.Post{{ID: "one"}, {ID: "two"}}
-	model := NewLiveModel(original, fakeTimelineLoader{err: errors.New("network unavailable")})
+	model := NewLiveModel(original, fakeTimelineLoader{err: errors.New("network unavailable")}, nil)
 
 	updated, load := model.Update(key("r"))
 	message := load()
@@ -65,7 +65,7 @@ func TestRefreshFailurePreservesPostsAndShowsError(t *testing.T) {
 }
 
 func TestSessionExpiryShowsReimportMessageWithoutPosts(t *testing.T) {
-	model := NewLiveModel(nil, fakeTimelineLoader{err: xclient.ErrSessionExpired})
+	model := NewLiveModel(nil, fakeTimelineLoader{err: xclient.ErrSessionExpired}, nil)
 
 	message := model.Init()()
 	updated, _ := model.Update(message)
@@ -80,7 +80,7 @@ func TestSessionExpiryShowsReimportMessageWithoutPosts(t *testing.T) {
 }
 
 func TestSessionExpiryDisablesRefresh(t *testing.T) {
-	model := NewLiveModel(nil, fakeTimelineLoader{err: xclient.ErrSessionExpired})
+	model := NewLiveModel(nil, fakeTimelineLoader{err: xclient.ErrSessionExpired}, nil)
 
 	message := model.Init()()
 	updated, _ := model.Update(message)
@@ -89,6 +89,60 @@ func TestSessionExpiryDisablesRefresh(t *testing.T) {
 	_, load := model.Update(key("r"))
 	if load != nil {
 		t.Fatal("refresh command must be disabled after Session expiry")
+	}
+}
+
+func TestLikeOptimisticallyTogglesFocusedPost(t *testing.T) {
+	model := NewLiveModel([]domain.Post{{ID: "one", LikeCount: 2}}, nil, fakeLikeToggler{})
+
+	updated, toggle := model.Update(key("l"))
+	model = updated.(Model)
+	if !model.posts[0].Liked || model.posts[0].LikeCount != 3 {
+		t.Fatalf("post after optimistic like = %#v", model.posts[0])
+	}
+
+	updated, _ = model.Update(toggle())
+	model = updated.(Model)
+	if !model.posts[0].Liked || model.posts[0].LikeCount != 3 {
+		t.Fatalf("post after successful like = %#v", model.posts[0])
+	}
+}
+
+func TestLikeFailureRevertsFocusedPostAndShowsError(t *testing.T) {
+	model := NewLiveModel([]domain.Post{{ID: "one", Liked: true, LikeCount: 2}}, nil, fakeLikeToggler{err: errors.New("network unavailable")})
+
+	updated, toggle := model.Update(key("l"))
+	model = updated.(Model)
+	if model.posts[0].Liked || model.posts[0].LikeCount != 1 {
+		t.Fatalf("post after optimistic unlike = %#v", model.posts[0])
+	}
+
+	updated, _ = model.Update(toggle())
+	model = updated.(Model)
+	if !model.posts[0].Liked || model.posts[0].LikeCount != 2 {
+		t.Fatalf("post after reverted unlike = %#v", model.posts[0])
+	}
+	if !strings.Contains(model.View(), "network unavailable") {
+		t.Fatalf("View() = %q, want Like error", model.View())
+	}
+}
+
+func TestLikeSessionExpiryClearsPostsAndDisablesReader(t *testing.T) {
+	model := NewLiveModel([]domain.Post{{ID: "one", LikeCount: 2}}, nil, fakeLikeToggler{err: xclient.ErrSessionExpired})
+
+	updated, toggle := model.Update(key("l"))
+	updated, _ = updated.Update(toggle())
+	model = updated.(Model)
+
+	if len(model.posts) != 0 {
+		t.Fatalf("posts after Session expiry = %#v, want none", model.posts)
+	}
+	if !strings.Contains(model.View(), "re-import") {
+		t.Fatalf("View() = %q, want re-import guidance", model.View())
+	}
+	_, retry := model.Update(key("l"))
+	if retry != nil {
+		t.Fatal("Like command must be disabled after Session expiry")
 	}
 }
 
@@ -103,4 +157,12 @@ type fakeTimelineLoader struct {
 
 func (l fakeTimelineLoader) LoadHomeTimeline(context.Context) ([]domain.Post, error) {
 	return l.posts, l.err
+}
+
+type fakeLikeToggler struct {
+	err error
+}
+
+func (t fakeLikeToggler) ToggleLike(context.Context, string, bool) error {
+	return t.err
 }

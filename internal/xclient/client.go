@@ -15,9 +15,11 @@ import (
 )
 
 const (
-	defaultBaseURL    = "https://x.com"
-	homeTimelineQuery = "c-CzHF1LboFilMpsx4ZCrQ"
-	webBearerToken    = "AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA"
+	defaultBaseURL       = "https://x.com"
+	homeTimelineQuery    = "c-CzHF1LboFilMpsx4ZCrQ"
+	favoriteTweetQuery   = "lI07N6Otwv1PhnEgXILM7A"
+	unfavoriteTweetQuery = "ZYKSe-w7KEslx3JhSIk5LA"
+	webBearerToken       = "AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA"
 )
 
 // ErrSessionExpired indicates that X rejected the supplied Session.
@@ -85,6 +87,52 @@ func (c *Client) LoadHomeTimeline(ctx context.Context, session Session) ([]domai
 	}
 
 	return payload.posts(), nil
+}
+
+// ToggleLike likes a Post when liked is false and unlikes it when liked is true.
+func (c *Client) ToggleLike(ctx context.Context, session Session, postID string, liked bool) error {
+	queryID := favoriteTweetQuery
+	operationName := "FavoriteTweet"
+	variables := map[string]any{"tweet_id": postID}
+	if liked {
+		queryID = unfavoriteTweetQuery
+		operationName = "UnfavoriteTweet"
+		variables["dark_request"] = false
+	}
+
+	body, err := json.Marshal(map[string]any{
+		"variables": variables,
+		"queryId":   queryID,
+	})
+	if err != nil {
+		return fmt.Errorf("encode %s request: %w", operationName, err)
+	}
+
+	endpoint := c.baseURL + "/i/api/graphql/" + queryID + "/" + operationName
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(string(body)))
+	if err != nil {
+		return fmt.Errorf("create %s request: %w", operationName, err)
+	}
+	request.Header.Set("Authorization", "Bearer "+webBearerToken)
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Cookie", "auth_token="+session.AuthToken+"; ct0="+session.CT0)
+	request.Header.Set("X-Csrf-Token", session.CT0)
+	request.Header.Set("X-Twitter-Active-User", "yes")
+	request.Header.Set("X-Twitter-Auth-Type", "OAuth2Session")
+
+	response, err := c.httpClient.Do(request)
+	if err != nil {
+		return fmt.Errorf("%s: %w", operationName, err)
+	}
+	defer response.Body.Close()
+
+	if response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden {
+		return ErrSessionExpired
+	}
+	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
+		return fmt.Errorf("%s: unexpected HTTP status %s", operationName, response.Status)
+	}
+	return nil
 }
 
 func (c *Client) homeTimelineURL() (string, error) {

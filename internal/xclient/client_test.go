@@ -2,6 +2,7 @@ package xclient
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -87,6 +88,79 @@ func TestLoadHomeTimelineMapsAuthFailureToSessionExpired(t *testing.T) {
 			defer server.Close()
 
 			_, err := New(server.Client(), server.URL).LoadHomeTimeline(context.Background(), Session{})
+			if !errors.Is(err, ErrSessionExpired) {
+				t.Fatalf("error = %v, want ErrSessionExpired", err)
+			}
+		})
+	}
+}
+
+func TestToggleLikeMutatesPostAndAuthenticatesRequest(t *testing.T) {
+	tests := []struct {
+		name          string
+		liked         bool
+		operationName string
+	}{
+		{name: "like", liked: false, operationName: "FavoriteTweet"},
+		{name: "unlike", liked: true, operationName: "UnfavoriteTweet"},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost {
+					t.Errorf("method = %s, want POST", r.Method)
+				}
+				if !strings.HasPrefix(r.URL.Path, "/i/api/graphql/") || !strings.HasSuffix(r.URL.Path, "/"+test.operationName) {
+					t.Errorf("path = %q, want %s GraphQL path", r.URL.Path, test.operationName)
+				}
+				if got := r.Header.Get("Authorization"); !strings.HasPrefix(got, "Bearer ") {
+					t.Errorf("Authorization = %q, want Bearer token", got)
+				}
+				if got := r.Header.Get("X-Csrf-Token"); got != "csrf-value" {
+					t.Errorf("X-Csrf-Token = %q, want %q", got, "csrf-value")
+				}
+				if got := r.Header.Get("Cookie"); got != "auth_token=session-token; ct0=csrf-value" {
+					t.Errorf("Cookie = %q", got)
+				}
+
+				var payload struct {
+					Variables struct {
+						TweetID string `json:"tweet_id"`
+					} `json:"variables"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+					t.Fatal(err)
+				}
+				if payload.Variables.TweetID != "post-id" {
+					t.Errorf("tweet_id = %q, want %q", payload.Variables.TweetID, "post-id")
+				}
+				w.WriteHeader(http.StatusOK)
+			}))
+			defer server.Close()
+
+			err := New(server.Client(), server.URL).ToggleLike(
+				context.Background(),
+				Session{AuthToken: "session-token", CT0: "csrf-value"},
+				"post-id",
+				test.liked,
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestToggleLikeMapsAuthFailureToSessionExpired(t *testing.T) {
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(status)
+			}))
+			defer server.Close()
+
+			err := New(server.Client(), server.URL).ToggleLike(context.Background(), Session{}, "post-id", false)
 			if !errors.Is(err, ErrSessionExpired) {
 				t.Fatalf("error = %v, want ErrSessionExpired", err)
 			}
