@@ -1,0 +1,104 @@
+{
+  "data": {
+    "home": {
+      "home_timeline_urt": {
+        "instructions": [
+          {
+            "type": "TimelineAddEntries",
+            "entries": [
+              {
+                "entryId": "tweet-1",
+                "content": {
+                  "itemContent": {
+                    "tweet_results": {
+                      "result": {
+                        "__typename": "Tweet",
+                        "rest_id": "1",
+                        "core": {
+                          "user_results": {
+                            "result": {
+                              "legacy": {
+                                "name": "Alice",
+                                "screen_name": "alice"
+                              }
+                            }
+                          }
+                        },
+                        "legacy": {
+                          "full_text": "Hello\nworld",
+                          "created_at": "Sat Mar 08 12:00:00 +0000 2026",
+                          "favorite_count": 10,
+                          "reply_count": 1,
+                          "favorited": true,
+                          "extended_entities": {
+                            "media": [
+                              {
+                                "type": "photo",
+                                "media_url_https": "https://pbs.twimg.com/1.jpg"
+                              }
+                            ]
+                          }
+                        },
+                        "note_tweet": {
+                          "note_tweet_results": {
+                            "result": {
+                              "text": "The full note text"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "entryId": "tweet-2",
+                "content": {
+                  "itemContent": {
+                    "tweet_results": {
+                      "result": {
+                        "__typename": "Tweet",
+                        "rest_id": "2",
+                        "legacy": {
+                          "retweeted_status_result": {
+                            "result": {
+                              "__typename": "Tweet",
+                              "rest_id": "20",
+                              "core": {
+                                "user_results": {
+                                  "result": {
+                                    "legacy": {
+                                      "name": "Carol",
+                                      "screen_name": "carol"
+                                    }
+                                  }
+                                }
+                              },
+                              "legacy": {
+                                "full_text": "Original reposted post",
+                                "created_at": "Sat Mar 08 11:59:00 +0000 2026",
+                                "favorite_count": 50,
+                                "reply_count": 2
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "entryId": "cursor-bottom",
+                "content": {
+                  "cursorType": "Bottom",
+                  "value": "cursor-bottom-1"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

@@ -4,9 +4,9 @@
 
 **Blocked by:** None — can start immediately.
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] `LoadHomeTimeline` maps recorded GraphQL fixtures to domain Posts with required v1 fields
-- [ ] First image URL and Post URL are populated when present in the fixture
-- [ ] Auth-failure responses surface as Session expiry (not a generic network error)
-- [ ] Tests use fixtures + HTTP double only — no live X required for CI
+- [x] `LoadHomeTimeline` maps recorded GraphQL fixtures to domain Posts with required v1 fields
+- [x] First image URL and Post URL are populated when present in the fixture
+- [x] Auth-failure responses surface as Session expiry (not a generic network error)
+- [x] Tests use fixtures + HTTP double only — no live X required for CI
