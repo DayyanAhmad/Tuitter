@@ -207,7 +207,7 @@ func (m Model) View() string {
 	body.WriteString("\n\n")
 
 	if m.expired {
-		body.WriteString(errorStyle.Render("Session expired; please re-import auth_token and ct0, then restart xeeting."))
+		body.WriteString(errorStyle.Render("Session expired; Session cookies must be re-imported."))
 		return body.String() + "\n"
 	}
 
@@ -327,7 +327,11 @@ func (m Model) postView(post domain.Post, focused bool) string {
 	}
 
 	header := fmt.Sprintf("%s %s  %s  %s", caret, name, handleStyle.Render(post.Handle), meta.Render(post.RelativeTime))
-	engagement := meta.Render(fmt.Sprintf("↩ %d    ♥ %d", post.ReplyCount, post.LikeCount))
+	likeLabel := "Like"
+	if post.Liked {
+		likeLabel = "Liked"
+	}
+	engagement := meta.Render(fmt.Sprintf("%s %d · Reply %d", likeLabel, post.LikeCount, post.ReplyCount))
 
 	view := header + "\n" + textStyle.Render("  "+post.Text) + "\n" + "  " + engagement
 	if m.media != nil {

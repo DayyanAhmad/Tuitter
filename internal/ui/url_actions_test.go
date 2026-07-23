@@ -90,6 +90,20 @@ func TestURLActionInvalidPostURLShowsError(t *testing.T) {
 	}
 }
 
+func TestURLActionRejectsNonStatusXURL(t *testing.T) {
+	model := NewModel([]domain.Post{{ID: "focused", URL: "https://x.com/alice"}})
+
+	updated, action := model.Update(key("o"))
+	model = updated.(Model)
+
+	if action != nil {
+		t.Fatal("open key with profile URL returned an action")
+	}
+	if model.urlErr == nil || !strings.Contains(model.View(), "Post URL") {
+		t.Fatalf("View() = %q, want visible Post URL error", model.View())
+	}
+}
+
 func TestURLActionFailureShowsError(t *testing.T) {
 	model := NewModel([]domain.Post{{ID: "focused", URL: "https://x.com/focused/status/2"}})
 	model.urlActions.copy = func(string) error {

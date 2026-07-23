@@ -51,7 +51,7 @@ func TestLoadHomeTimelineMapsFixtureAndAuthenticatesRequest(t *testing.T) {
 	}
 
 	first := posts[0]
-	if first.ID != "1" || first.DisplayName != "Alice" || first.Handle != "alice" {
+	if first.ID != "1" || first.DisplayName != "Alice" || first.Handle != "@alice" {
 		t.Errorf("first identity = %+v", first)
 	}
 	if first.Text != "The full note text" {
@@ -68,7 +68,7 @@ func TestLoadHomeTimelineMapsFixtureAndAuthenticatesRequest(t *testing.T) {
 	}
 
 	second := posts[1]
-	if second.ID != "20" || second.DisplayName != "Carol" || second.Handle != "carol" {
+	if second.ID != "20" || second.DisplayName != "Carol" || second.Handle != "@carol" {
 		t.Errorf("second identity = %+v", second)
 	}
 	if second.Text != "Original reposted post" || second.LikeCount != 50 || second.ReplyCount != 2 {

@@ -17,41 +17,48 @@ import (
 )
 
 func main() {
-	if err := runReader(os.Stdin, os.Stdout, func(authToken, ct0 string) (tea.Model, error) {
+	if err := runReader(os.Stdin, os.Stdout, func(sess xclient.Session) (tea.Model, error) {
 		loader := timelineLoader{
 			client:  xclient.New(nil, ""),
-			session: xclient.Session{AuthToken: authToken, CT0: ct0},
+			session: sess,
 		}
 		program := tea.NewProgram(ui.NewLiveModel(nil, loader, loader), tea.WithAltScreen())
 		return program.Run()
-	}); err != nil {
+	}, defaultValidateSession); err != nil {
 		fmt.Fprintln(os.Stderr, "xeeting:", err)
 		os.Exit(1)
 	}
 }
 
-type readerStarter func(authToken, ct0 string) (tea.Model, error)
+type readerStarter func(sess xclient.Session) (tea.Model, error)
+
+type sessionValidator func(sess xclient.Session) error
 
 type sessionExpiryReporter interface {
 	SessionExpired() bool
 }
 
-func runReader(input io.Reader, output io.Writer, start readerStarter) error {
+func defaultValidateSession(sess xclient.Session) error {
+	_, err := xclient.New(nil, "").LoadHomeTimeline(context.Background(), sess)
+	return err
+}
+
+func runReader(input io.Reader, output io.Writer, start readerStarter, validate sessionValidator) error {
 	reader := bufio.NewReader(input)
 	forceImport := false
 	for {
-		var authToken, ct0 string
+		var sess xclient.Session
 		var err error
 		if forceImport {
-			authToken, ct0, err = importSession(reader, output)
+			sess, err = importSession(reader, output, validate)
 		} else {
-			authToken, ct0, err = loadOrImportSession(reader, output)
+			sess, err = loadOrImportSession(reader, output, validate)
 		}
 		if err != nil {
 			return err
 		}
 
-		model, err := start(authToken, ct0)
+		model, err := start(sess)
 		if err != nil {
 			return err
 		}
@@ -59,41 +66,45 @@ func runReader(input io.Reader, output io.Writer, start readerStarter) error {
 		if !ok || !expired.SessionExpired() {
 			return nil
 		}
-		if err := session.Clear(); err != nil {
-			return fmt.Errorf("clear expired Session: %w", err)
-		}
+		// ADR 0009: hard-stop and re-import without automatic wipe.
 		fmt.Fprintln(output, "Session expired. Session cookies must be re-imported.")
 		forceImport = true
 	}
 }
 
-func loadOrImportSession(input io.Reader, output io.Writer) (authToken, ct0 string, err error) {
-	authToken, ct0, err = session.Load()
+func loadOrImportSession(input io.Reader, output io.Writer, validate sessionValidator) (xclient.Session, error) {
+	authToken, ct0, err := session.Load()
 	if err == nil {
-		return authToken, ct0, nil
+		return xclient.Session{AuthToken: authToken, CT0: ct0}, nil
 	}
 	if !errors.Is(err, os.ErrNotExist) {
-		return "", "", fmt.Errorf("load Session: %w", err)
+		return xclient.Session{}, fmt.Errorf("load Session: %w", err)
 	}
 
-	return importSession(input, output)
+	return importSession(input, output, validate)
 }
 
-func importSession(input io.Reader, output io.Writer) (authToken, ct0 string, err error) {
-	fmt.Fprintln(output, "No Session store found. Import your X web cookies.")
+func importSession(input io.Reader, output io.Writer, validate sessionValidator) (xclient.Session, error) {
+	fmt.Fprintln(output, "Import your X web cookies.")
 	reader := bufio.NewReader(input)
-	authToken, err = promptCookie(reader, output, "auth_token")
+	authToken, err := promptCookie(reader, output, "auth_token")
 	if err != nil {
-		return "", "", err
+		return xclient.Session{}, err
 	}
-	ct0, err = promptCookie(reader, output, "ct0")
+	ct0, err := promptCookie(reader, output, "ct0")
 	if err != nil {
-		return "", "", err
+		return xclient.Session{}, err
 	}
-	if err := session.Save(authToken, ct0); err != nil {
-		return "", "", fmt.Errorf("save Session: %w", err)
+	sess := xclient.Session{AuthToken: authToken, CT0: ct0}
+	if validate != nil {
+		if err := validate(sess); err != nil {
+			return xclient.Session{}, fmt.Errorf("Session invalid; cookies were not saved: %w", err)
+		}
 	}
-	return authToken, ct0, nil
+	if err := session.Save(sess.AuthToken, sess.CT0); err != nil {
+		return xclient.Session{}, fmt.Errorf("save Session: %w", err)
+	}
+	return sess, nil
 }
 
 func promptCookie(reader *bufio.Reader, output io.Writer, name string) (string, error) {

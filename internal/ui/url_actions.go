@@ -4,8 +4,11 @@ import (
 	"fmt"
 	"net/url"
 	"os/exec"
+	"regexp"
 	"strings"
 )
+
+var canonicalPostURL = regexp.MustCompile(`^https://x\.com/[^/]+/status/\d+/?$`)
 
 type urlActions struct {
 	open func(string) error
@@ -24,7 +27,7 @@ func defaultURLActions() urlActions {
 func validPostURL(rawURL string) (string, error) {
 	postURL := strings.TrimSpace(rawURL)
 	parsed, err := url.ParseRequestURI(postURL)
-	if err != nil || parsed.Scheme != "https" || parsed.Host != "x.com" || parsed.Path == "" {
+	if err != nil || parsed.Scheme != "https" || parsed.Host != "x.com" || !canonicalPostURL.MatchString(postURL) {
 		return "", fmt.Errorf("Focused Post has no valid Post URL")
 	}
 	return postURL, nil

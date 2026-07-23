@@ -62,11 +62,7 @@ func (c *Client) LoadHomeTimeline(ctx context.Context, session Session) ([]domai
 	if err != nil {
 		return nil, fmt.Errorf("create home Timeline request: %w", err)
 	}
-	request.Header.Set("Authorization", "Bearer "+webBearerToken)
-	request.Header.Set("Cookie", "auth_token="+session.AuthToken+"; ct0="+session.CT0)
-	request.Header.Set("X-Csrf-Token", session.CT0)
-	request.Header.Set("X-Twitter-Active-User", "yes")
-	request.Header.Set("X-Twitter-Auth-Type", "OAuth2Session")
+	setSessionHeaders(request, session)
 
 	response, err := c.httpClient.Do(request)
 	if err != nil {
@@ -113,12 +109,8 @@ func (c *Client) ToggleLike(ctx context.Context, session Session, postID string,
 	if err != nil {
 		return fmt.Errorf("create %s request: %w", operationName, err)
 	}
-	request.Header.Set("Authorization", "Bearer "+webBearerToken)
 	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("Cookie", "auth_token="+session.AuthToken+"; ct0="+session.CT0)
-	request.Header.Set("X-Csrf-Token", session.CT0)
-	request.Header.Set("X-Twitter-Active-User", "yes")
-	request.Header.Set("X-Twitter-Auth-Type", "OAuth2Session")
+	setSessionHeaders(request, session)
 
 	response, err := c.httpClient.Do(request)
 	if err != nil {
@@ -133,6 +125,14 @@ func (c *Client) ToggleLike(ctx context.Context, session Session, postID string,
 		return fmt.Errorf("%s: unexpected HTTP status %s", operationName, response.Status)
 	}
 	return nil
+}
+
+func setSessionHeaders(request *http.Request, session Session) {
+	request.Header.Set("Authorization", "Bearer "+webBearerToken)
+	request.Header.Set("Cookie", "auth_token="+session.AuthToken+"; ct0="+session.CT0)
+	request.Header.Set("X-Csrf-Token", session.CT0)
+	request.Header.Set("X-Twitter-Active-User", "yes")
+	request.Header.Set("X-Twitter-Auth-Type", "OAuth2Session")
 }
 
 func (c *Client) homeTimelineURL() (string, error) {
@@ -252,7 +252,11 @@ func (tweet *graphQLTweet) post() domain.Post {
 	if noteText := tweet.NoteTweet.Results.Result.Text; noteText != "" {
 		text = noteText
 	}
-	handle := tweet.Core.UserResults.Result.Legacy.ScreenName
+	screenName := tweet.Core.UserResults.Result.Legacy.ScreenName
+	handle := screenName
+	if handle != "" && !strings.HasPrefix(handle, "@") {
+		handle = "@" + handle
+	}
 	post := domain.Post{
 		ID:           tweet.ID,
 		DisplayName:  tweet.Core.UserResults.Result.Legacy.Name,
@@ -262,7 +266,7 @@ func (tweet *graphQLTweet) post() domain.Post {
 		LikeCount:    tweet.Legacy.FavoriteCount,
 		ReplyCount:   tweet.Legacy.ReplyCount,
 		Liked:        tweet.Legacy.Favorited,
-		URL:          "https://x.com/" + handle + "/status/" + tweet.ID,
+		URL:          "https://x.com/" + screenName + "/status/" + tweet.ID,
 	}
 	for _, media := range tweet.Legacy.Extended.Media {
 		if media.Type == "photo" {
