@@ -94,6 +94,7 @@ type Model struct {
 	loadErr        error
 	likeErr        error
 	urlErr         error
+	urlErrBody     bool // true when urlErr is from body link open (u picker)
 	likePending    bool
 	expired        bool
 	width          int
@@ -203,6 +204,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	if actioned, ok := msg.(urlActionedMsg); ok {
 		m.urlErr = actioned.err
+		m.urlErrBody = actioned.body
 		return m, nil
 	}
 
@@ -452,7 +454,11 @@ func (m Model) chromeTop() string {
 		top.WriteString("\n\n")
 	}
 	if m.urlErr != nil {
-		top.WriteString(errorStyle.Render("Could not use Post URL: " + m.urlErr.Error()))
+		prefix := "Could not use Post URL: "
+		if m.urlErrBody {
+			prefix = "Could not open body link: "
+		}
+		top.WriteString(errorStyle.Render(prefix + m.urlErr.Error()))
 		top.WriteString("\n\n")
 	}
 	return top.String()
@@ -755,7 +761,8 @@ type likeToggledMsg struct {
 }
 
 type urlActionedMsg struct {
-	err error
+	err  error
+	body bool // true when the action opened a body link Target
 }
 
 func (m Model) loadTimeline() tea.Cmd {
@@ -789,20 +796,24 @@ func (m Model) toggleLike(postID string, liked bool) tea.Cmd {
 func (m Model) runURLAction(action func(string) error) (tea.Model, tea.Cmd) {
 	if len(m.posts) == 0 || m.focus < 0 || m.focus >= len(m.posts) {
 		m.urlErr = errors.New("Focused Post has no valid Post URL")
+		m.urlErrBody = false
 		return m, nil
 	}
 
 	postURL, err := validPostURL(m.posts[m.focus].URL)
 	if err != nil {
 		m.urlErr = err
+		m.urlErrBody = false
 		return m, nil
 	}
 	if action == nil {
 		m.urlErr = errors.New("Post URL action is unavailable")
+		m.urlErrBody = false
 		return m, nil
 	}
 
 	m.urlErr = nil
+	m.urlErrBody = false
 	return m, func() tea.Msg {
 		return urlActionedMsg{err: action(postURL)}
 	}
@@ -825,6 +836,7 @@ func (m Model) expireSession() Model {
 	m.loadErr = nil
 	m.likeErr = nil
 	m.urlErr = nil
+	m.urlErrBody = false
 	m.likePending = false
 	m.expired = true
 	return m

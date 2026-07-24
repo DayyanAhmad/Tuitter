@@ -46,6 +46,37 @@ func TestUPickerEmptyWhenNoBodyLinks(t *testing.T) {
 	}
 }
 
+func TestUPickerUnavailableOpenShowsBodyLinkError(t *testing.T) {
+	model := NewModel([]domain.Post{{
+		ID:   "1",
+		Text: "See https://t.co/a",
+		URL:  "https://x.com/a/status/1",
+		Links: []domain.BodyLink{
+			{URL: "https://t.co/a", Display: "kero.sh", Target: "https://kero.sh/docs", Start: 4, End: 19},
+		},
+	}})
+	model.urlActions.open = nil
+
+	updated, _ := model.Update(key("u"))
+	model = updated.(Model)
+
+	updated, action := model.Update(key("1"))
+	model = updated.(Model)
+	if action != nil {
+		t.Fatal("unavailable open returned an action")
+	}
+	view := model.View()
+	if !strings.Contains(view, "Could not open body link:") {
+		t.Fatalf("View missing body-link chrome:\n%s", view)
+	}
+	if strings.Contains(view, "Post URL") {
+		t.Fatalf("View must not blame Post URL for body link failure:\n%s", view)
+	}
+	if !strings.Contains(view, "URL action is unavailable") {
+		t.Fatalf("View missing unavailable wording:\n%s", view)
+	}
+}
+
 func TestUPickerNumberOpensTarget(t *testing.T) {
 	var opened string
 	model := NewModel([]domain.Post{{

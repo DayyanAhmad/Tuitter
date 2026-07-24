@@ -42,18 +42,21 @@ func (m Model) linkPickerText() string {
 func (m Model) runOpenBodyLink(raw string) (tea.Model, tea.Cmd) {
 	target := strings.TrimSpace(raw)
 	if target == "" {
-		m.urlErr = errors.New("body link has no target URL")
+		m.urlErr = errors.New("no target URL")
+		m.urlErrBody = true
 		m.linkPicker = false
 		return m, nil
 	}
 	if m.urlActions.open == nil {
-		m.urlErr = errors.New("Post URL action is unavailable")
+		m.urlErr = errors.New("URL action is unavailable")
+		m.urlErrBody = true
 		m.linkPicker = false
 		return m, nil
 	}
 	m.urlErr = nil
+	m.urlErrBody = false
 	m.linkPicker = false
 	return m, func() tea.Msg {
-		return urlActionedMsg{err: m.urlActions.open(target)}
+		return urlActionedMsg{err: m.urlActions.open(target), body: true}
 	}
 }
