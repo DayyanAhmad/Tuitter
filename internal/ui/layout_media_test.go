@@ -145,17 +145,28 @@ func TestLoadingMediaReservesThumbBoxHeight(t *testing.T) {
 	if !strings.Contains(view, loadingImageLabel) {
 		t.Fatalf("missing loading label:\n%s", view)
 	}
+	textAt := strings.Index(view, "hi")
+	loadAt := strings.Index(view, loadingImageLabel)
+	if textAt < 0 || loadAt < 0 || textAt >= loadAt {
+		t.Fatalf("wide stacked loading should show body before media reserve:\n%s", view)
+	}
 	lines := strings.Split(view, "\n")
 	engIdx := -1
+	loadIdx := -1
 	for i, line := range lines {
+		if strings.Contains(line, loadingImageLabel) {
+			loadIdx = i
+		}
 		if strings.Contains(line, "Like") {
 			engIdx = i
-			break
 		}
 	}
-	cardRows := engIdx - 1
-	if cardRows < 8 {
-		t.Fatalf("loading should reserve thumb box (>=8 rows), got %d card rows:\n%s", cardRows, view)
+	if loadIdx < 0 || engIdx < 0 {
+		t.Fatalf("missing loading or engagement:\n%s", view)
+	}
+	mediaRows := engIdx - loadIdx
+	if mediaRows < 8 {
+		t.Fatalf("wide loading should reserve thumb box (>=8 rows), got %d:\n%s", mediaRows, view)
 	}
 }
 
@@ -275,6 +286,119 @@ func TestWideTimelineMultiImageShowsExtraHint(t *testing.T) {
 	view := model.postView(model.posts[0], true)
 	if !strings.Contains(view, "+2") {
 		t.Fatalf("3-image Post should show +2 hint:\n%s", view)
+	}
+}
+
+func TestWideTimelineLoadingMultiImageShowsExtraHint(t *testing.T) {
+	model := NewModel([]domain.Post{{
+		ID: "1", DisplayName: "A", Handle: "@a", Text: "album",
+		MediaURLs: []string{
+			"https://example.com/1.jpg",
+			"https://example.com/2.jpg",
+			"https://example.com/3.jpg",
+			"https://example.com/4.jpg",
+		},
+	}})
+	model.width = 80
+	model.height = 40
+	model.focus = 0
+	model.fetcher = stubFetcher{png: mustSpikePNG(t)}
+	model.media = map[string]activeMedia{
+		"1": {postID: "1", loading: true},
+	}
+	view := model.postView(model.posts[0], true)
+	if !strings.Contains(view, loadingImageLabel) {
+		t.Fatalf("missing loading label:\n%s", view)
+	}
+	if !strings.Contains(view, "+3") {
+		t.Fatalf("loading multi-image Post should still show +3 hint:\n%s", view)
+	}
+	lines := strings.Split(view, "\n")
+	loadIdx, engIdx := -1, -1
+	for i, line := range lines {
+		if strings.Contains(line, loadingImageLabel) {
+			loadIdx = i
+		}
+		if strings.Contains(line, "Like") {
+			engIdx = i
+		}
+	}
+	if loadIdx < 0 || engIdx < 0 {
+		t.Fatalf("missing loading or engagement:\n%s", view)
+	}
+	if engIdx-loadIdx < 8 {
+		t.Fatalf("wide loading multi-image should reserve thumb box (>=8 rows), got %d:\n%s", engIdx-loadIdx, view)
+	}
+}
+
+func TestWideTimelineFailedMediaReservesThumbBox(t *testing.T) {
+	model := NewModel([]domain.Post{{
+		ID: "1", DisplayName: "A", Handle: "@a", Text: "hi",
+		MediaURLs: []string{"https://example.com/1.jpg"},
+	}})
+	model.width = 80
+	model.height = 40
+	model.focus = 0
+	model.fetcher = stubFetcher{png: mustSpikePNG(t)}
+	model.media = map[string]activeMedia{
+		"1": {postID: "1", err: errors.New("fetch failed")},
+	}
+	view := model.postView(model.posts[0], true)
+	if !strings.Contains(view, "[image failed]") {
+		t.Fatalf("wide failed should show failure label:\n%s", view)
+	}
+	textAt := strings.Index(view, "hi")
+	failAt := strings.Index(view, "[image failed]")
+	if textAt < 0 || failAt < 0 || textAt >= failAt {
+		t.Fatalf("wide stacked failed should show body before media reserve:\n%s", view)
+	}
+	lines := strings.Split(view, "\n")
+	failIdx, engIdx := -1, -1
+	for i, line := range lines {
+		if strings.Contains(line, "[image failed]") {
+			failIdx = i
+		}
+		if strings.Contains(line, "Like") {
+			engIdx = i
+		}
+	}
+	if failIdx < 0 || engIdx < 0 {
+		t.Fatalf("missing failure label or engagement:\n%s", view)
+	}
+	mediaRows := engIdx - failIdx
+	if mediaRows < 8 {
+		t.Fatalf("wide failed should reserve thumb box (>=8 rows), got %d:\n%s", mediaRows, view)
+	}
+}
+
+func TestWideTimelineRendersOnlyFirstImage(t *testing.T) {
+	model := NewModel([]domain.Post{{
+		ID: "1", DisplayName: "A", Handle: "@a", Text: "album",
+		MediaURLs: []string{
+			"https://example.com/1.jpg",
+			"https://example.com/2.jpg",
+			"https://example.com/3.jpg",
+		},
+	}})
+	model.width = 80
+	model.height = 40
+	model.focus = 0
+	model.media = map[string]activeMedia{
+		"1": {postID: "1", ready: true, placeholders: "FIRST-ONLY", index: 0, url: "https://example.com/1.jpg"},
+	}
+	view := model.postView(model.posts[0], true)
+	if strings.Count(view, "FIRST-ONLY") != 1 {
+		t.Fatalf("Timeline should render one thumb block for multi-image Post:\n%s", view)
+	}
+	if !strings.Contains(view, "+2") {
+		t.Fatalf("multi-image Timeline should still show +2:\n%s", view)
+	}
+	targets := model.mediaTargets()
+	if len(targets) != 1 {
+		t.Fatalf("Timeline mediaTargets = %d, want 1 (first image only)", len(targets))
+	}
+	if targets[0].url != "https://example.com/1.jpg" || targets[0].index != 0 {
+		t.Fatalf("Timeline should target first image only, got %+v", targets[0])
 	}
 }
 
