@@ -1,0 +1,109 @@
+{
+  "data": {
+    "home": {
+      "home_timeline_urt": {
+        "instructions": [
+          {
+            "type": "TimelineAddEntries",
+            "entries": [
+              {
+                "entryId": "tweet-link",
+                "content": {
+                  "itemContent": {
+                    "tweet_results": {
+                      "result": {
+                        "__typename": "Tweet",
+                        "rest_id": "50",
+                        "core": {
+                          "user_results": {
+                            "result": {
+                              "legacy": {
+                                "name": "Linky",
+                                "screen_name": "linky"
+                              }
+                            }
+                          }
+                        },
+                        "legacy": {
+                          "full_text": "Check https://t.co/abc123 and https://t.co/media99",
+                          "created_at": "Sat Mar 08 12:00:00 +0000 2026",
+                          "favorite_count": 3,
+                          "reply_count": 0,
+                          "favorited": false,
+                          "entities": {
+                            "urls": [
+                              {
+                                "url": "https://t.co/abc123",
+                                "expanded_url": "https://kero.sh/docs",
+                                "display_url": "kero.sh/docs",
+                                "indices": [6, 25]
+                              },
+                              {
+                                "url": "https://t.co/media99",
+                                "expanded_url": "https://x.com/linky/status/50/photo/1",
+                                "display_url": "pic.x.com/media99",
+                                "indices": [30, 49]
+                              }
+                            ]
+                          },
+                          "extended_entities": {
+                            "media": [
+                              {
+                                "type": "photo",
+                                "media_url_https": "https://pbs.twimg.com/media/photo.jpg",
+                                "url": "https://t.co/media99",
+                                "expanded_url": "https://x.com/linky/status/50/photo/1",
+                                "display_url": "pic.x.com/media99",
+                                "indices": [30, 49]
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "entryId": "tweet-plain",
+                "content": {
+                  "itemContent": {
+                    "tweet_results": {
+                      "result": {
+                        "__typename": "Tweet",
+                        "rest_id": "51",
+                        "core": {
+                          "user_results": {
+                            "result": {
+                              "legacy": {
+                                "name": "Plain",
+                                "screen_name": "plain"
+                              }
+                            }
+                          }
+                        },
+                        "legacy": {
+                          "full_text": "No links here",
+                          "created_at": "Sat Mar 08 11:59:00 +0000 2026",
+                          "favorite_count": 0,
+                          "reply_count": 0
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "entryId": "cursor-bottom",
+                "content": {
+                  "cursorType": "Bottom",
+                  "value": "cursor-urls"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

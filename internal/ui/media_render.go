@@ -387,7 +387,8 @@ func joinSideBySide(thumbBlock, bodyBlock string, thumbCols int) string {
 
 func (m Model) timelineMediaCard(thumbBlock, text string, thumbCols, thumbRows int) string {
 	narrowW := m.timelineBodyWidth(thumbCols)
-	narrowRendered := textStyle.Width(narrowW).Render(text)
+	// text is already color-styled (body + links); Width only here.
+	narrowRendered := lipgloss.NewStyle().Width(narrowW).Render(text)
 	narrowLines := strings.Split(narrowRendered, "\n")
 
 	var besideLines []string
@@ -405,7 +406,7 @@ func (m Model) timelineMediaCard(thumbBlock, text string, thumbCols, thumbRows i
 		if underW < 1 {
 			underW = 1
 		}
-		underRendered := textStyle.Width(underW).Render(overflow)
+		underRendered := lipgloss.NewStyle().Width(underW).Render(overflow)
 		underLines = strings.Split(underRendered, "\n")
 	}
 
@@ -418,7 +419,7 @@ func (m Model) timelineMediaCard(thumbBlock, text string, thumbCols, thumbRows i
 
 func (m Model) timelineMediaCardLineCount(text string, thumbCols, thumbRows int) int {
 	narrowW := m.timelineBodyWidth(thumbCols)
-	narrowRendered := textStyle.Width(narrowW).Render(text)
+	narrowRendered := lipgloss.NewStyle().Width(narrowW).Render(text)
 	narrowLines := strings.Split(narrowRendered, "\n")
 	if len(narrowLines) <= thumbRows {
 		return max(thumbRows, len(narrowLines))
@@ -432,7 +433,7 @@ func (m Model) timelineMediaCardLineCount(text string, thumbCols, thumbRows int)
 	if underW < 1 {
 		underW = 1
 	}
-	underRendered := textStyle.Width(underW).Render(overflow)
+	underRendered := lipgloss.NewStyle().Width(underW).Render(overflow)
 	return thumbRows + lipgloss.Height(underRendered)
 }
 

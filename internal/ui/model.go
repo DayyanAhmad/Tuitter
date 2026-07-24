@@ -28,6 +28,9 @@ var (
 			Foreground(lipgloss.Color("#8B9BB2"))
 	textStyle = lipgloss.NewStyle().
 			Foreground(lipgloss.Color("#D6DEEA"))
+	linkStyle = lipgloss.NewStyle().
+			Foreground(lipgloss.Color("#5AA9FF")).
+			Underline(true)
 	metaStyle = lipgloss.NewStyle().
 			Foreground(lipgloss.Color("#718096"))
 	focusedMetaStyle = lipgloss.NewStyle().
@@ -601,7 +604,7 @@ func (m Model) replyRowView(post domain.Post) string {
 	if bodyWidth < 1 {
 		bodyWidth = 1
 	}
-	body := textStyle.Width(bodyWidth).Render(post.Text)
+	body := lipgloss.NewStyle().Width(bodyWidth).Render(styledPostBody(post))
 	view := header + "\n" + body
 	if marker := replyPhotoMarker(post.MediaURLs); marker != "" {
 		view += "\n" + metaStyle.Render(marker)
@@ -682,12 +685,12 @@ func (m Model) estimatePostLines(index int) int {
 
 	if m.mode == modeTimeline && m.timelineWide() && len(post.MediaURLs) > 0 {
 		thumbCols, thumbRows := m.timelineThumbCells()
-		cardLines := m.timelineMediaCardLineCount(post.Text, thumbCols, thumbRows)
+		cardLines := m.timelineMediaCardLineCount(styledPostBody(post), thumbCols, thumbRows)
 		return 1 + cardLines + 1 + 1
 	}
 
 	// header + wrapped body + engagement + blank gap
-	lines := 1 + lipgloss.Height(m.postBody(post.Text)) + 1 + 1
+	lines := 1 + lipgloss.Height(m.postBody(post)) + 1 + 1
 	if len(post.MediaURLs) > 0 {
 		_, rows := m.mediaCells()
 		lines += rows
@@ -819,11 +822,11 @@ func (m Model) postView(post domain.Post, focused bool) string {
 		if hint := mediaExtraHint(post.MediaURLs); hint != "" {
 			thumb = overlayThumbHint(thumb, hint, thumbCols)
 		}
-		card := m.timelineMediaCard(thumb, post.Text, thumbCols, thumbRows)
+		card := m.timelineMediaCard(thumb, styledPostBody(post), thumbCols, thumbRows)
 		return header + "\n" + indentLines("  ", card) + "\n  " + engagement
 	}
 
-	view := header + "\n" + m.postBody(post.Text)
+	view := header + "\n" + m.postBody(post)
 	if hasMedia {
 		var block string
 		if m.mode == modeTimeline && !m.timelineWide() {
@@ -846,13 +849,14 @@ func (m Model) postView(post domain.Post, focused bool) string {
 	return view
 }
 
-func (m Model) postBody(text string) string {
+func (m Model) postBody(post domain.Post) string {
 	width := m.width
 	if width <= 0 {
 		width = 80
 	}
 	// Indent inside the width so wrapped lines stay within the terminal.
-	return textStyle.Width(width).PaddingLeft(2).Render(text)
+	// Color is already applied in styledPostBody; Width/Padding only here.
+	return lipgloss.NewStyle().Width(width).PaddingLeft(2).Render(styledPostBody(post))
 }
 
 func indentLines(prefix, block string) string {

@@ -88,6 +88,71 @@ func TestLoadHomeTimelineMapsFixtureAndAuthenticatesRequest(t *testing.T) {
 	}
 }
 
+func TestLoadHomeTimelineMapsURLEntitiesOntoPostLinks(t *testing.T) {
+	fixture, err := os.ReadFile("testdata/home_timeline_with_urls.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(fixture)
+	}))
+	defer server.Close()
+
+	posts, err := New(server.Client(), server.URL).LoadHomeTimeline(
+		context.Background(),
+		Session{AuthToken: "session-token", CT0: "csrf-value"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(posts) != 2 {
+		t.Fatalf("got %d posts, want 2", len(posts))
+	}
+
+	linked := posts[0]
+	if linked.ID != "50" {
+		t.Fatalf("first ID = %q, want 50", linked.ID)
+	}
+	if len(linked.Links) != 2 {
+		t.Fatalf("Links = %#v, want 2 entities", linked.Links)
+	}
+
+	body := linked.Links[0]
+	if body.URL != "https://t.co/abc123" {
+		t.Errorf("body link URL = %q", body.URL)
+	}
+	if body.Display != "kero.sh/docs" {
+		t.Errorf("body link Display = %q, want kero.sh/docs", body.Display)
+	}
+	if body.Target != "https://kero.sh/docs" {
+		t.Errorf("body link Target = %q, want expanded URL", body.Target)
+	}
+	if body.Start != 6 || body.End != 25 {
+		t.Errorf("body link indices = [%d,%d], want [6,25]", body.Start, body.End)
+	}
+	if body.MediaTail {
+		t.Error("body link should not be MediaTail")
+	}
+
+	tail := linked.Links[1]
+	if tail.URL != "https://t.co/media99" {
+		t.Errorf("media link URL = %q", tail.URL)
+	}
+	if !tail.MediaTail {
+		t.Error("media-card URL entity should be MediaTail")
+	}
+	if len(linked.MediaURLs) != 1 || linked.MediaURLs[0] != "https://pbs.twimg.com/media/photo.jpg" {
+		t.Errorf("MediaURLs = %#v", linked.MediaURLs)
+	}
+
+	plain := posts[1]
+	if len(plain.Links) != 0 {
+		t.Errorf("plain post Links = %#v, want empty", plain.Links)
+	}
+}
+
 func TestLoadHomeTimelineMapsAuthFailureToSessionExpired(t *testing.T) {
 	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
 		t.Run(http.StatusText(status), func(t *testing.T) {

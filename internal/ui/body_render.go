@@ -1,0 +1,63 @@
+package ui
+
+import (
+	"sort"
+	"strings"
+	"unicode/utf16"
+
+	"github.com/charmbracelet/lipgloss"
+	"github.com/local/xeeting/internal/domain"
+)
+
+// applyBodyLinks substitutes display labels for entity URL spans, styles them as
+// links, and omits media-tail URLs when Media is shown. Plain segments use bodyStyle.
+func applyBodyLinks(post domain.Post, bodyStyle, link lipgloss.Style) string {
+	if len(post.Links) == 0 {
+		return bodyStyle.Render(post.Text)
+	}
+
+	links := append([]domain.BodyLink(nil), post.Links...)
+	sort.Slice(links, func(i, j int) bool {
+		return links[i].Start < links[j].Start
+	})
+
+	units := utf16.Encode([]rune(post.Text))
+	mediaShown := len(post.MediaURLs) > 0
+	var b strings.Builder
+	pos := 0
+	for _, linkEnt := range links {
+		if linkEnt.Start < pos || linkEnt.End > len(units) || linkEnt.Start > linkEnt.End {
+			continue
+		}
+		plainEnd := linkEnt.Start
+		omit := linkEnt.MediaTail && mediaShown
+		if omit && plainEnd > pos && units[plainEnd-1] == ' ' {
+			plainEnd--
+		}
+		if plainEnd > pos {
+			b.WriteString(bodyStyle.Render(string(utf16.Decode(units[pos:plainEnd]))))
+		}
+		if !omit {
+			b.WriteString(link.Render(linkLabel(linkEnt)))
+		}
+		pos = linkEnt.End
+	}
+	if pos < len(units) {
+		b.WriteString(bodyStyle.Render(string(utf16.Decode(units[pos:]))))
+	}
+	return b.String()
+}
+
+func linkLabel(link domain.BodyLink) string {
+	if link.Display != "" {
+		return link.Display
+	}
+	if link.Target != "" {
+		return link.Target
+	}
+	return link.URL
+}
+
+func styledPostBody(post domain.Post) string {
+	return applyBodyLinks(post, textStyle, linkStyle)
+}

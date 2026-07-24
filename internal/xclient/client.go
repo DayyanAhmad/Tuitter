@@ -319,7 +319,10 @@ type graphQLTweet struct {
 		FavoriteCount int    `json:"favorite_count"`
 		ReplyCount    int    `json:"reply_count"`
 		Favorited     bool   `json:"favorited"`
-		Extended      struct {
+		Entities      struct {
+			URLs []graphQLURL `json:"urls"`
+		} `json:"entities"`
+		Extended struct {
 			Media []graphQLMedia `json:"media"`
 		} `json:"extended_entities"`
 		RetweetedStatus struct {
@@ -340,9 +343,20 @@ type graphQLUser struct {
 	ScreenName string `json:"screen_name"`
 }
 
+type graphQLURL struct {
+	URL         string `json:"url"`
+	ExpandedURL string `json:"expanded_url"`
+	DisplayURL  string `json:"display_url"`
+	Indices     []int  `json:"indices"`
+}
+
 type graphQLMedia struct {
-	Type  string `json:"type"`
-	Image string `json:"media_url_https"`
+	Type        string `json:"type"`
+	Image       string `json:"media_url_https"`
+	URL         string `json:"url"`
+	ExpandedURL string `json:"expanded_url"`
+	DisplayURL  string `json:"display_url"`
+	Indices     []int  `json:"indices"`
 }
 
 func (payload homeTimelineResponse) posts() []domain.Post {
@@ -427,12 +441,51 @@ func (tweet *graphQLTweet) post() domain.Post {
 		Liked:        tweet.Legacy.Favorited,
 		URL:          "https://x.com/" + screenName + "/status/" + tweet.ID,
 	}
+	mediaShort := make(map[string]bool)
 	for _, media := range tweet.Legacy.Extended.Media {
 		if media.Type == "photo" && media.Image != "" {
 			post.MediaURLs = append(post.MediaURLs, media.Image)
 		}
+		if media.URL != "" {
+			mediaShort[media.URL] = true
+		}
+	}
+	// Entity indices apply to legacy full_text; skip when note_tweet replaced the body.
+	if text == tweet.Legacy.FullText {
+		post.Links = mapBodyLinks(tweet.Legacy.Entities.URLs, mediaShort, len(post.MediaURLs) > 0)
 	}
 	return post
+}
+
+func mapBodyLinks(urls []graphQLURL, mediaShort map[string]bool, hasMedia bool) []domain.BodyLink {
+	if len(urls) == 0 {
+		return nil
+	}
+	links := make([]domain.BodyLink, 0, len(urls))
+	for i, u := range urls {
+		link := domain.BodyLink{
+			URL:     u.URL,
+			Display: u.DisplayURL,
+			Target:  u.ExpandedURL,
+		}
+		if len(u.Indices) == 2 {
+			link.Start, link.End = u.Indices[0], u.Indices[1]
+		}
+		if mediaShort[u.URL] {
+			link.MediaTail = true
+		} else if hasMedia && i == len(urls)-1 && isMediaExpandedURL(u.ExpandedURL) {
+			// Last entity often is the Media card t.co when photos are attached.
+			link.MediaTail = true
+		}
+		links = append(links, link)
+	}
+	return links
+}
+
+func isMediaExpandedURL(expanded string) bool {
+	return strings.Contains(expanded, "/photo/") ||
+		strings.Contains(expanded, "pic.twitter.com/") ||
+		strings.Contains(expanded, "pic.x.com/")
 }
 
 func relativeTime(createdAt string, now time.Time) string {
