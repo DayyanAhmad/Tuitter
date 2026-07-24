@@ -862,17 +862,31 @@ func (m Model) postView(post domain.Post, focused bool) string {
 					block = overlayThumbHint(block, hint, cols)
 				}
 			}
-			view += "\n" + indentLines("  ", block)
+			view += "\n" + m.indentMediaBlock(block)
 		}
 	}
-	view += "\n  " + engagement
+	view += "\n" + postInnerPad() + engagement
 	return view
 }
 
 func (m Model) postBody(text string) string {
 	width := m.contentWidth()
 	// Indent inside the column so wrapped lines stay within the Reader strip.
-	return textStyle.Width(width).PaddingLeft(2).Render(text)
+	return textStyle.Width(width).PaddingLeft(postInnerIndentCols).Render(text)
+}
+
+// postInnerIndentCols is the ~2-col pad Posts keep inside the Reader column.
+const postInnerIndentCols = 2
+
+func postInnerPad() string {
+	return strings.Repeat(" ", postInnerIndentCols)
+}
+
+// indentMediaBlock applies the Post-inner indent to every Media row.
+// Column leftMargin is added later by applyReaderColumn in View so Kitty
+// placeholders share the centered Reader strip with Post text (not the gutter).
+func (m Model) indentMediaBlock(block string) string {
+	return indentLines(postInnerPad(), block)
 }
 
 func indentLines(prefix, block string) string {
