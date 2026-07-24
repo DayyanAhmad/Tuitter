@@ -84,6 +84,229 @@ func TestDetailIgnoresJKFocusMove(t *testing.T) {
 	}
 }
 
+func TestDetailJKAndArrowsScrollWholePage(t *testing.T) {
+	replies := make([]domain.Post, 12)
+	for i := range replies {
+		replies[i] = domain.Post{
+			ID:   string(rune('a' + i)),
+			Text: "reply-marker-" + string(rune('A'+i)),
+		}
+	}
+	loader := &fakeRepliesLoader{posts: replies}
+	model := NewLiveModel([]domain.Post{{
+		ID: "focal", Text: "original-post-body", URL: "https://x.com/focal/status/1",
+	}}, nil, fakeLikeToggler{}).WithRepliesLoader(loader)
+	model.fetcher = nil
+	model.height = 16
+	model.width = 80
+
+	updated, cmd := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = updated.(Model)
+	updated, _ = model.Update(execCmd(cmd))
+	model = updated.(Model)
+
+	view := model.View()
+	if !strings.Contains(view, "original-post-body") {
+		t.Fatalf("short Detail should show original Post:\n%s", view)
+	}
+	if !strings.Contains(view, "reply-marker-A") {
+		t.Fatalf("short Detail should show early reply:\n%s", view)
+	}
+	if strings.Contains(view, "reply-marker-L") {
+		t.Fatalf("short Detail must not show last reply before scroll:\n%s", view)
+	}
+
+	for i := 0; i < 40; i++ {
+		updated, _ = model.Update(key("j"))
+		model = updated.(Model)
+	}
+	view = model.View()
+	if model.focus != 0 {
+		t.Fatalf("j scroll must not move Focus: %d", model.focus)
+	}
+	if !strings.Contains(view, "reply-marker-L") {
+		t.Fatalf("after j scroll, want last reply visible:\n%s", view)
+	}
+	if strings.Contains(view, "original-post-body") {
+		t.Fatalf("after scrolling down, original Post should leave viewport:\n%s", view)
+	}
+
+	updated, _ = model.Update(tea.KeyMsg{Type: tea.KeyUp})
+	model = updated.(Model)
+	for i := 0; i < 40; i++ {
+		updated, _ = model.Update(key("k"))
+		model = updated.(Model)
+	}
+	view = model.View()
+	if !strings.Contains(view, "original-post-body") {
+		t.Fatalf("after k scroll, want original Post again:\n%s", view)
+	}
+	if model.focus != 0 {
+		t.Fatalf("k scroll must not move Focus: %d", model.focus)
+	}
+
+	updated, _ = model.Update(tea.KeyMsg{Type: tea.KeyDown})
+	model = updated.(Model)
+	if model.focus != 0 {
+		t.Fatalf("arrow scroll must not move Focus: %d", model.focus)
+	}
+}
+
+func TestDetailScrollKeepsActionsOnOriginalPost(t *testing.T) {
+	replies := make([]domain.Post, 10)
+	for i := range replies {
+		replies[i] = domain.Post{ID: "r" + string(rune('a'+i)), Text: "long-reply-" + strings.Repeat("x", 40)}
+	}
+	loader := &fakeRepliesLoader{posts: replies}
+	model := NewLiveModel([]domain.Post{{
+		ID: "focal", Text: "original", Liked: false, LikeCount: 1,
+		URL: "https://x.com/focal/status/9",
+		MediaURLs: []string{"https://a/1.jpg", "https://a/2.jpg"},
+	}}, nil, fakeLikeToggler{}).WithRepliesLoader(loader)
+	model.fetcher = nil
+	model.height = 14
+	model.width = 80
+	var opened, copied string
+	model.urlActions = urlActions{
+		open: func(u string) error { opened = u; return nil },
+		copy: func(u string) error { copied = u; return nil },
+	}
+
+	updated, cmd := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = updated.(Model)
+	updated, _ = model.Update(execCmd(cmd))
+	model = updated.(Model)
+	for i := 0; i < 30; i++ {
+		updated, _ = model.Update(key("j"))
+		model = updated.(Model)
+	}
+
+	updated, likeCmd := model.Update(key("l"))
+	model = updated.(Model)
+	if !model.posts[0].Liked || model.posts[0].LikeCount != 2 {
+		t.Fatalf("Like after scroll must target original Post: %+v", model.posts[0])
+	}
+	if likeCmd == nil {
+		t.Fatal("expected like cmd")
+	}
+
+	updated, openCmd := model.Update(key("o"))
+	model = updated.(Model)
+	if openCmd == nil {
+		t.Fatal("expected open cmd")
+	}
+	updated, _ = model.Update(openCmd())
+	model = updated.(Model)
+	if opened != "https://x.com/focal/status/9" {
+		t.Fatalf("open after scroll = %q, want original Post URL", opened)
+	}
+
+	updated, copyCmd := model.Update(key("y"))
+	model = updated.(Model)
+	if copyCmd == nil {
+		t.Fatal("expected copy cmd")
+	}
+	updated, _ = model.Update(copyCmd())
+	model = updated.(Model)
+	if copied != "https://x.com/focal/status/9" {
+		t.Fatalf("copy after scroll = %q, want original Post URL", copied)
+	}
+
+	updated, _ = model.Update(key("n"))
+	model = updated.(Model)
+	if model.mediaIndex != 1 {
+		t.Fatalf("n after scroll = %d, want 1", model.mediaIndex)
+	}
+	updated, _ = model.Update(key("p"))
+	model = updated.(Model)
+	if model.mediaIndex != 0 {
+		t.Fatalf("p after scroll = %d, want 0", model.mediaIndex)
+	}
+
+	updated, _ = model.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	model = updated.(Model)
+	if model.mode != modeTimeline {
+		t.Fatalf("Esc after scroll = %v, want timeline", model.mode)
+	}
+	if model.detailScroll != 0 {
+		t.Fatalf("Esc should reset detailScroll, got %d", model.detailScroll)
+	}
+}
+
+func TestDetailHelpAndFooterReflectScroll(t *testing.T) {
+	model := NewModel([]domain.Post{{ID: "1", Text: "x", MediaURLs: []string{"https://a/1.jpg"}}})
+	updated, _ := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = updated.(Model)
+
+	footer := model.footerText()
+	if !strings.Contains(footer, "j/k scroll") && !strings.Contains(footer, "scroll") {
+		t.Fatalf("Detail footer should mention scroll:\n%s", footer)
+	}
+
+	updated, _ = model.Update(key("?"))
+	model = updated.(Model)
+	help := model.helpText()
+	if !strings.Contains(help, "scroll") {
+		t.Fatalf("Detail help should mention scroll:\n%s", help)
+	}
+	if !strings.Contains(strings.ToLower(help), "j") || !strings.Contains(strings.ToLower(help), "k") {
+		t.Fatalf("Detail help should list j/k scroll:\n%s", help)
+	}
+}
+
+func TestDetailScrollPreservesKittyPlaceholderFG(t *testing.T) {
+	fg := "\x1b[38;2;0;0;7m"
+	var ph strings.Builder
+	for i := 0; i < 4; i++ {
+		if i > 0 {
+			ph.WriteByte('\n')
+		}
+		ph.WriteString(fg)
+		ph.WriteString("\U0010EEEE-ROW")
+		ph.WriteString(string(rune('0' + i)))
+		ph.WriteString("\x1b[39m")
+	}
+	replies := make([]domain.Post, 8)
+	for i := range replies {
+		replies[i] = domain.Post{ID: "r" + string(rune('a'+i)), Text: "tail-reply-" + string(rune('A'+i))}
+	}
+	loader := &fakeRepliesLoader{posts: replies}
+	model := NewLiveModel([]domain.Post{{
+		ID: "focal", Text: "with-media",
+		MediaURLs: []string{"https://example.com/1.jpg"},
+	}}, nil, fakeLikeToggler{}).WithRepliesLoader(loader)
+	model.fetcher = nil
+	model.height = 18
+	model.width = 80
+
+	updated, cmd := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = updated.(Model)
+	updated, _ = model.Update(execCmd(cmd))
+	model = updated.(Model)
+	model.media = map[string]activeMedia{
+		"focal": {postID: "focal", ready: true, placeholders: ph.String()},
+	}
+
+	// Scroll a little so content windows, but Media rows may still be partially visible.
+	updated, _ = model.Update(key("j"))
+	model = updated.(Model)
+	updated, _ = model.Update(key("j"))
+	model = updated.(Model)
+
+	view := model.View()
+	for _, line := range strings.Split(view, "\n") {
+		if !strings.Contains(line, "\U0010EEEE") {
+			continue
+		}
+		if !strings.Contains(line, fg) {
+			t.Fatalf("scrolled Detail placeholder row missing per-line FG:\n%s", line)
+		}
+		if !strings.Contains(line, "\x1b[39m") {
+			t.Fatalf("scrolled Detail placeholder row missing FG reset:\n%s", line)
+		}
+	}
+}
+
 func TestDetailLStillLikes(t *testing.T) {
 	model := NewLiveModel([]domain.Post{{
 		ID: "post-1", Text: "x", Liked: false, LikeCount: 1,

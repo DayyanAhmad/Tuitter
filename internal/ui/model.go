@@ -101,6 +101,7 @@ type Model struct {
 	repliesReady   bool
 	repliesErr     error
 	repliesGen     uint64
+	detailScroll   int // line offset into Detail content (Post + replies)
 }
 
 // NewModel creates a Reader with Focus on the first Post.
@@ -153,6 +154,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.mediaIndex = 0
 		m.mode = modeTimeline
 		m.media = nil
+		m.detailScroll = 0
 		m.replies = nil
 		m.repliesLoading = false
 		m.repliesReady = false
@@ -248,6 +250,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.mode = modeDetail
 			m.mediaIndex = 0
 			m.media = nil
+			m.detailScroll = 0
 			m.replies = nil
 			m.repliesLoading = m.repliesLoader != nil
 			m.repliesReady = false
@@ -264,6 +267,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.mode = modeTimeline
 			m.mediaIndex = 0
 			m.media = nil
+			m.detailScroll = 0
 			m.replies = nil
 			m.repliesLoading = false
 			m.repliesReady = false
@@ -284,11 +288,21 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.reloadMediaFresh()
 		}
 	case "j", "down":
+		if m.mode == modeDetail {
+			m.detailScroll++
+			m.clampDetailScroll()
+			return m, nil
+		}
 		if m.mode == modeTimeline && m.focus < len(m.posts)-1 {
 			m.focus++
 			return m.reloadMedia()
 		}
 	case "k", "up":
+		if m.mode == modeDetail {
+			m.detailScroll--
+			m.clampDetailScroll()
+			return m, nil
+		}
 		if m.mode == modeTimeline && m.focus > 0 {
 			m.focus--
 			return m.reloadMedia()
@@ -362,8 +376,20 @@ func (m Model) View() string {
 		top.WriteString("\n\n")
 	}
 
+	footer := footerStyle.Render(m.footerText())
+	if m.help {
+		footer = helpStyle.Render(m.helpText()) + "\n" + footer
+	}
+
 	if m.mode == modeDetail {
-		top.WriteString(m.detailView())
+		avail := 0
+		if m.height > 0 {
+			avail = m.height - lipgloss.Height(top.String()) - lipgloss.Height(footer) + 1
+			if avail < 1 {
+				avail = 1
+			}
+		}
+		top.WriteString(m.windowedDetailView(avail))
 	} else {
 		start, end := m.visibleRange()
 		for index := start; index < end; index++ {
@@ -374,10 +400,6 @@ func (m Model) View() string {
 		}
 	}
 
-	footer := footerStyle.Render(m.footerText())
-	if m.help {
-		footer = helpStyle.Render(m.helpText()) + "\n" + footer
-	}
 	return m.pinFooter(top.String(), footer)
 }
 
@@ -408,7 +430,7 @@ func (m Model) footerText() string {
 				media = fmt.Sprintf("%d/%d", m.mediaIndex+1, n)
 			}
 		}
-		return fmt.Sprintf("%s  ·  n/p media  ·  l like  ·  o open  ·  y copy  ·  esc back  ·  ? help  ·  q quit", media)
+		return fmt.Sprintf("%s  ·  j/k scroll  ·  n/p media  ·  l like  ·  o open  ·  y copy  ·  esc back  ·  ? help  ·  q quit", media)
 	}
 	if len(m.posts) > 0 {
 		return fmt.Sprintf("%d/%d  ·  enter detail  ·  l like  ·  o open  ·  y copy  ·  r refresh  ·  ? help  ·  q quit", m.focus+1, len(m.posts))
@@ -418,7 +440,7 @@ func (m Model) footerText() string {
 
 func (m Model) helpText() string {
 	if m.mode == modeDetail {
-		return "detail keys\n\nn / p  next/previous Media\nl      like/unlike Post\no      open Post URL\ny      copy Post URL\nesc    back to Timeline\n?      close help\nq      quit"
+		return "detail keys\n\nj / ↓  scroll down\nk / ↑  scroll up\nn / p  next/previous Media\nl      like/unlike Post\no      open Post URL\ny      copy Post URL\nesc    back to Timeline\n?      close help\nq      quit"
 	}
 	return "reader keys\n\nj / ↓  next Post\nk / ↑  previous Post\nenter  open Detail\nl      like/unlike Focused Post\no      open Focused Post URL\ny      copy Focused Post URL\nr      refresh Timeline\n?      close help\nq      quit"
 }
@@ -430,6 +452,63 @@ func (m Model) detailView() string {
 	view := m.postView(m.posts[m.focus], true)
 	view += "\n\n" + m.repliesSection()
 	return view
+}
+
+// windowedDetailView returns Detail content clipped to avail terminal lines.
+// Line slicing preserves per-row Kitty placeholder FG SGR (no re-styling).
+// avail <= 0 means no height budget yet — return the full page.
+func (m Model) windowedDetailView(avail int) string {
+	content := m.detailView()
+	if avail <= 0 {
+		return content
+	}
+	lines := strings.Split(content, "\n")
+	maxScroll := len(lines) - avail
+	if maxScroll < 0 {
+		maxScroll = 0
+	}
+	scroll := m.detailScroll
+	if scroll > maxScroll {
+		scroll = maxScroll
+	}
+	if scroll < 0 {
+		scroll = 0
+	}
+	end := scroll + avail
+	if end > len(lines) {
+		end = len(lines)
+	}
+	if scroll >= len(lines) {
+		return ""
+	}
+	return strings.Join(lines[scroll:end], "\n")
+}
+
+func (m *Model) clampDetailScroll() {
+	if m.detailScroll < 0 {
+		m.detailScroll = 0
+	}
+	if m.mode != modeDetail || m.height <= 0 {
+		return
+	}
+	content := m.detailView()
+	lines := strings.Split(content, "\n")
+	footer := footerStyle.Render(m.footerText())
+	if m.help {
+		footer = helpStyle.Render(m.helpText()) + "\n" + footer
+	}
+	chrome := brandStyle.Render("tuitter") + "\n" + viewStyle.Render("detail") + "\n\n"
+	avail := m.height - lipgloss.Height(chrome) - lipgloss.Height(footer) + 1
+	if avail < 1 {
+		avail = 1
+	}
+	maxScroll := len(lines) - avail
+	if maxScroll < 0 {
+		maxScroll = 0
+	}
+	if m.detailScroll > maxScroll {
+		m.detailScroll = maxScroll
+	}
 }
 
 func (m Model) repliesSection() string {
@@ -618,6 +697,7 @@ func (m Model) expireSession() Model {
 	m.mode = modeTimeline
 	m.mediaIndex = 0
 	m.media = nil
+	m.detailScroll = 0
 	m.replies = nil
 	m.repliesLoading = false
 	m.repliesReady = false
