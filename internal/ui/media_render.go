@@ -4,9 +4,17 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/local/xeeting/internal/kittyimg"
+)
+
+const (
+	timelineWideMinWidth = 60
+	timelineThumbMaxCols = 24
+	timelineThumbMaxRows = 8
 )
 
 // mediaPrefetch is how many Posts above/below the visible page to start
@@ -61,9 +69,31 @@ func (m Model) mediaCells() (cols, rows int) {
 		rows = min(22, max(12, cols*2/5))
 		return cols, rows
 	}
-	cols = min(36, max(20, w-10))
-	rows = min(10, max(6, cols/4))
-	return cols, rows
+	return m.timelineThumbCells()
+}
+
+func (m Model) timelineWide() bool {
+	w := m.width
+	if w <= 0 {
+		w = 80
+	}
+	return w >= timelineWideMinWidth
+}
+
+func (m Model) timelineThumbCells() (cols, rows int) {
+	return timelineThumbMaxCols, timelineThumbMaxRows
+}
+
+func (m Model) timelineBodyWidth(thumbCols int) int {
+	w := m.width
+	if w <= 0 {
+		w = 80
+	}
+	body := w - 2 - thumbCols - 1
+	if body < 1 {
+		body = 1
+	}
+	return body
 }
 
 // mediaLoadRange is the visible page expanded by mediaPrefetch Posts.
@@ -239,12 +269,78 @@ func (m Model) mediaLine(postID string, _ bool) string {
 	if m.fetcher == nil {
 		return ""
 	}
-	// Loading label only for on-screen Posts, not prefetch-only.
+	if m.visibleMediaLoading(postID) {
+		return metaStyle.Render(loadingImageLabel)
+	}
+	return ""
+}
+
+func (m Model) visibleMediaLoading(postID string) bool {
+	if m.fetcher == nil {
+		return false
+	}
+	am, ok := m.media[postID]
+	if ok && (am.ready || am.err != nil) {
+		return false
+	}
 	start, end := m.visibleRange()
 	for i := start; i < end; i++ {
 		if m.posts[i].ID == postID {
-			return metaStyle.Render(loadingImageLabel)
+			return true
 		}
 	}
-	return ""
+	return false
+}
+
+func (m Model) mediaThumbBlock(postID string, cols, rows int) string {
+	am, ok := m.media[postID]
+	if ok && am.ready && am.placeholders != "" {
+		return am.placeholders
+	}
+	var label string
+	if ok && am.err != nil {
+		label = metaStyle.Render("[image failed]")
+	} else if m.visibleMediaLoading(postID) {
+		label = metaStyle.Render(loadingImageLabel)
+	}
+	return reserveThumbBox(label, cols, rows)
+}
+
+func reserveThumbBox(label string, cols, rows int) string {
+	lines := make([]string, rows)
+	for i := range lines {
+		if i == 0 && label != "" {
+			lines[i] = padCellWidth(label, cols)
+		} else {
+			lines[i] = strings.Repeat(" ", cols)
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+func padCellWidth(s string, width int) string {
+	w := lipgloss.Width(s)
+	if w >= width {
+		return s
+	}
+	return s + strings.Repeat(" ", width-w)
+}
+
+func joinSideBySide(thumbBlock, bodyBlock string, thumbCols int) string {
+	thumbLines := strings.Split(thumbBlock, "\n")
+	bodyLines := strings.Split(bodyBlock, "\n")
+	rows := max(len(thumbLines), len(bodyLines))
+	out := make([]string, rows)
+	for i := 0; i < rows; i++ {
+		thumbLine := ""
+		if i < len(thumbLines) {
+			thumbLine = thumbLines[i]
+		}
+		bodyLine := ""
+		if i < len(bodyLines) {
+			bodyLine = bodyLines[i]
+		}
+		out[i] = padCellWidth(thumbLine, thumbCols) + " " + bodyLine
+	}
+	return strings.Join(out, "\n")
 }

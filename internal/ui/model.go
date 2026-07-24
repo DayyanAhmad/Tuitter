@@ -428,6 +428,13 @@ func (m Model) estimatePostLines(index int) int {
 		return 0
 	}
 	post := m.posts[index]
+
+	if m.mode == modeTimeline && m.timelineWide() && len(post.MediaURLs) > 0 {
+		thumbCols, thumbRows := m.timelineThumbCells()
+		bodyLines := lipgloss.Height(textStyle.Width(m.timelineBodyWidth(thumbCols)).Render(post.Text))
+		return 1 + max(thumbRows, bodyLines) + 1 + 1
+	}
+
 	// header + wrapped body + engagement + blank gap
 	lines := 1 + lipgloss.Height(m.postBody(post.Text)) + 1 + 1
 	if len(post.MediaURLs) > 0 {
@@ -527,6 +534,15 @@ func (m Model) postView(post domain.Post, focused bool) string {
 		likeLabel = "Liked"
 	}
 	engagement := meta.Render(fmt.Sprintf("%s %d · Reply %d", likeLabel, post.LikeCount, post.ReplyCount))
+
+	hasMedia := len(post.MediaURLs) > 0
+	if m.mode == modeTimeline && m.timelineWide() && hasMedia {
+		thumbCols, thumbRows := m.timelineThumbCells()
+		thumb := m.mediaThumbBlock(post.ID, thumbCols, thumbRows)
+		body := textStyle.Width(m.timelineBodyWidth(thumbCols)).Render(post.Text)
+		card := joinSideBySide(thumb, body, thumbCols)
+		return header + "\n" + indentLines("  ", card) + "\n  " + engagement
+	}
 
 	view := header + "\n" + m.postBody(post.Text)
 	if line := m.mediaLine(post.ID, focused); line != "" {

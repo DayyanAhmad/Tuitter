@@ -59,23 +59,130 @@ func TestTimelinePageKeepsNeighborsWhenFocusHasMedia(t *testing.T) {
 	}
 }
 
-func TestPostViewPutsMediaBetweenTextAndEngagement(t *testing.T) {
+func TestWideTimelineMediaPostSideBySideLayout(t *testing.T) {
 	model := NewModel([]domain.Post{{
 		ID: "1", DisplayName: "A", Handle: "@a", Text: "hello",
 		MediaURLs: []string{"https://example.com/1.jpg"},
 		LikeCount: 3, ReplyCount: 1,
 	}})
+	model.width = 80
+	model.media = map[string]activeMedia{
+		"1": {postID: "1", ready: true, placeholders: "MEDIA"},
+	}
+	view := model.postView(model.posts[0], true)
+	lines := strings.Split(view, "\n")
+	if len(lines) < 3 {
+		t.Fatalf("view too short:\n%s", view)
+	}
+	if !strings.Contains(lines[0], "A") || !strings.Contains(lines[0], "@a") {
+		t.Fatalf("header should be first full-width line:\n%s", view)
+	}
+
+	engIdx := -1
+	for i, line := range lines {
+		if strings.Contains(line, "Like 3") {
+			engIdx = i
+			break
+		}
+	}
+	if engIdx < 0 {
+		t.Fatalf("missing engagement:\n%s", view)
+	}
+
+	sideBySide := false
+	for _, line := range lines[1:engIdx] {
+		if strings.Contains(line, "MEDIA") && strings.Contains(line, "hello") {
+			sideBySide = true
+		}
+		if strings.Contains(line, "MEDIA") && !strings.Contains(line, "hello") {
+			t.Fatalf("thumb should not sit alone between body and engagement:\n%s", view)
+		}
+	}
+	if !sideBySide {
+		t.Fatalf("want thumb beside body on wide Timeline:\n%s", view)
+	}
+}
+
+func TestWideTimelineTextOnlyPostStaysStacked(t *testing.T) {
+	model := NewModel([]domain.Post{{
+		ID: "1", DisplayName: "A", Handle: "@a", Text: "plain text",
+		LikeCount: 1, ReplyCount: 0,
+	}})
+	model.width = 80
+	view := model.postView(model.posts[0], false)
+	lines := strings.Split(view, "\n")
+	if len(lines) < 3 {
+		t.Fatalf("view too short:\n%s", view)
+	}
+	if !strings.Contains(lines[1], "plain text") {
+		t.Fatalf("body should follow header directly:\n%s", view)
+	}
+	// Side-by-side rows would pair a wide left gutter with body; text-only has no MEDIA marker.
+	for _, line := range lines[1 : len(lines)-1] {
+		if strings.Contains(line, "MEDIA") {
+			t.Fatalf("text-only Post must not show media column:\n%s", view)
+		}
+	}
+}
+
+func TestTimelineThumbCellsCappedAt24x8(t *testing.T) {
+	model := NewModel(nil)
+	model.width = 120
+	model.mode = modeTimeline
+	cols, rows := model.mediaCells()
+	if cols != 24 || rows != 8 {
+		t.Fatalf("timeline thumb = %dx%d, want 24x8", cols, rows)
+	}
+}
+
+func TestLoadingMediaReservesThumbBoxHeight(t *testing.T) {
+	model := NewModel([]domain.Post{{
+		ID: "1", DisplayName: "A", Handle: "@a", Text: "hi",
+		MediaURLs: []string{"https://example.com/1.jpg"},
+	}})
+	model.width = 80
+	model.height = 40
+	model.focus = 0
+	model.fetcher = stubFetcher{png: mustSpikePNG(t)}
+	model.media = map[string]activeMedia{
+		"1": {postID: "1", loading: true},
+	}
+	view := model.postView(model.posts[0], true)
+	if !strings.Contains(view, loadingImageLabel) {
+		t.Fatalf("missing loading label:\n%s", view)
+	}
+	lines := strings.Split(view, "\n")
+	engIdx := -1
+	for i, line := range lines {
+		if strings.Contains(line, "Like") {
+			engIdx = i
+			break
+		}
+	}
+	cardRows := engIdx - 1
+	if cardRows < 8 {
+		t.Fatalf("loading should reserve thumb box (>=8 rows), got %d card rows:\n%s", cardRows, view)
+	}
+}
+
+func TestDetailMediaPostStaysStacked(t *testing.T) {
+	model := NewModel([]domain.Post{{
+		ID: "1", DisplayName: "A", Handle: "@a", Text: "hello",
+		MediaURLs: []string{"https://example.com/1.jpg"},
+	}})
+	model.width = 80
+	model.mode = modeDetail
 	model.media = map[string]activeMedia{
 		"1": {postID: "1", ready: true, placeholders: "MEDIA"},
 	}
 	view := model.postView(model.posts[0], true)
 	textAt := strings.Index(view, "hello")
 	mediaAt := strings.Index(view, "MEDIA")
-	likeAt := strings.Index(view, "Like 3")
+	likeAt := strings.Index(view, "Like")
 	if textAt < 0 || mediaAt < 0 || likeAt < 0 {
 		t.Fatalf("missing pieces:\n%s", view)
 	}
 	if !(textAt < mediaAt && mediaAt < likeAt) {
-		t.Fatalf("want text → media → engagement, got order in:\n%s", view)
+		t.Fatalf("Detail should stay stacked text → media → engagement:\n%s", view)
 	}
 }
