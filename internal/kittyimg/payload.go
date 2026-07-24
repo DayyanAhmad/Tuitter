@@ -71,18 +71,21 @@ func flowPlaceholders(imageID uint32, rows, cols int) string {
 	green := (colorCode >> 8) & 0xFF
 	blue := colorCode & 0xFF
 	idExtra := byte(imageID >> 24)
+	// FG image-id on every row so side-by-side body text (lipgloss SGR) on the
+	// same line cannot wipe the color for later placeholder rows.
+	fg := fmt.Sprintf("\x1b[38;2;%d;%d;%dm", red, green, blue)
 
 	var b strings.Builder
-	b.WriteString(fmt.Sprintf("\x1b[38;2;%d;%d;%dm", red, green, blue))
 	for r := 0; r < rows; r++ {
 		if r > 0 {
 			b.WriteByte('\n')
 		}
+		b.WriteString(fg)
 		for c := 0; c < cols; c++ {
 			b.WriteString(placeholder(uint16(r), uint16(c), idExtra))
 		}
+		b.WriteString("\x1b[39m")
 	}
-	b.WriteString("\x1b[39m")
 	return b.String()
 }
 

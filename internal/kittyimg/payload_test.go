@@ -39,9 +39,20 @@ func TestBuildUnicodePayloadUsesTransmitThenVirtualPlacement(t *testing.T) {
 	if strings.Contains(payload.Placeholders, "\x1b[s") || strings.Contains(payload.Placeholders, "\x1b[u") {
 		t.Fatal("placeholders must not save/restore cursor")
 	}
-	// Image id 42 → RGB(0,0,42)
-	if !strings.Contains(payload.Placeholders, "\x1b[38;2;0;0;42m") {
-		t.Fatalf("placeholders missing FG id encoding:\n%q", truncate(payload.Placeholders, 80))
+	// Image id 42 → RGB(0,0,42). Every placeholder row carries FG so side-by-side
+	// body SGR cannot wipe later rows.
+	fg := "\x1b[38;2;0;0;42m"
+	lines := strings.Split(payload.Placeholders, "\n")
+	if len(lines) != 20 {
+		t.Fatalf("placeholder rows = %d, want 20", len(lines))
+	}
+	for i, line := range lines {
+		if !strings.Contains(line, fg) {
+			t.Fatalf("placeholder row %d missing FG id encoding:\n%q", i, truncate(line, 80))
+		}
+		if !strings.Contains(line, "\x1b[39m") {
+			t.Fatalf("placeholder row %d missing FG reset", i)
+		}
 	}
 }
 

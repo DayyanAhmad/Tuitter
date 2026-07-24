@@ -378,7 +378,9 @@ func joinSideBySide(thumbBlock, bodyBlock string, thumbCols int) string {
 		if i < len(bodyLines) {
 			bodyLine = bodyLines[i]
 		}
-		out[i] = padCellWidth(thumbLine, thumbCols) + " " + bodyLine
+		// Reset SGR after the thumb so body styles cannot affect later rows'
+		// Kitty image-id FG (placeholders are per-row colored, but be explicit).
+		out[i] = padCellWidth(thumbLine, thumbCols) + "\x1b[39m " + bodyLine
 	}
 	return strings.Join(out, "\n")
 }
