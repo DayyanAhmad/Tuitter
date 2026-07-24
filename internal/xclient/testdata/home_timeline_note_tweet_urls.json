@@ -1,0 +1,79 @@
+{
+  "data": {
+    "home": {
+      "home_timeline_urt": {
+        "instructions": [
+          {
+            "type": "TimelineAddEntries",
+            "entries": [
+              {
+                "entryId": "tweet-note",
+                "content": {
+                  "itemContent": {
+                    "tweet_results": {
+                      "result": {
+                        "__typename": "Tweet",
+                        "rest_id": "60",
+                        "core": {
+                          "user_results": {
+                            "result": {
+                              "legacy": {
+                                "name": "GitHub",
+                                "screen_name": "github"
+                              }
+                            }
+                          }
+                        },
+                        "legacy": {
+                          "full_text": "🆕 Multi-select fields… https://t.co/zZlzanJQ9B",
+                          "created_at": "Thu Jul 23 12:00:00 +0000 2026",
+                          "favorite_count": 159,
+                          "reply_count": 18,
+                          "favorited": false,
+                          "entities": {
+                            "urls": [
+                              {
+                                "url": "https://t.co/zZlzanJQ9B",
+                                "expanded_url": "https://github.blog/changelog/2026-07-22-multi-select/",
+                                "display_url": "github.blog/changelog/2026…",
+                                "indices": [24, 47]
+                              }
+                            ]
+                          }
+                        },
+                        "note_tweet": {
+                          "note_tweet_results": {
+                            "result": {
+                              "text": "🆕 Multi-select fields for Projects and Issues are now in public preview.\n\nTag an item with everything it relates to (like multiple teams, modules, or categories) instead of picking just one. 🏷️ https://t.co/zZlzanJQ9B",
+                              "entity_set": {
+                                "urls": [
+                                  {
+                                    "url": "https://t.co/zZlzanJQ9B",
+                                    "expanded_url": "https://github.blog/changelog/2026-07-22-multi-select/",
+                                    "display_url": "github.blog/changelog/2026…",
+                                    "indices": [196, 219]
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "entryId": "cursor-bottom",
+                "content": {
+                  "cursorType": "Bottom",
+                  "value": "cursor-note"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

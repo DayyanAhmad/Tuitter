@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"github.com/local/xeeting/internal/domain"
 )
@@ -332,10 +333,31 @@ type graphQLTweet struct {
 	NoteTweet struct {
 		Results struct {
 			Result struct {
-				Text string `json:"text"`
+				Text      string `json:"text"`
+				EntitySet struct {
+					URLs []graphQLURL `json:"urls"`
+				} `json:"entity_set"`
 			} `json:"result"`
 		} `json:"note_tweet_results"`
 	} `json:"note_tweet"`
+}
+
+// UnmarshalJSON unwraps TweetWithVisibilityResults so legacy/entities land on the tweet.
+func (t *graphQLTweet) UnmarshalJSON(data []byte) error {
+	type tweetAlias graphQLTweet
+	var probe struct {
+		Typename string          `json:"__typename"`
+		Tweet    json.RawMessage `json:"tweet"`
+		tweetAlias
+	}
+	if err := json.Unmarshal(data, &probe); err != nil {
+		return err
+	}
+	if probe.Typename == "TweetWithVisibilityResults" && len(probe.Tweet) > 0 {
+		return json.Unmarshal(probe.Tweet, (*tweetAlias)(t))
+	}
+	*t = graphQLTweet(probe.tweetAlias)
+	return nil
 }
 
 type graphQLUser struct {
@@ -450,10 +472,18 @@ func (tweet *graphQLTweet) post() domain.Post {
 			mediaShort[media.URL] = true
 		}
 	}
-	// Entity indices apply to legacy full_text; skip when note_tweet replaced the body.
-	if text == tweet.Legacy.FullText {
-		post.Links = mapBodyLinks(tweet.Legacy.Entities.URLs, mediaShort, len(post.MediaURLs) > 0)
+	hasMedia := len(post.MediaURLs) > 0
+	note := tweet.NoteTweet.Results.Result
+	var urls []graphQLURL
+	if note.Text != "" && text == note.Text {
+		// Long posts: indices are relative to note_tweet text + entity_set.
+		urls = note.EntitySet.URLs
+	} else {
+		urls = tweet.Legacy.Entities.URLs
 	}
+	post.Links = mapBodyLinks(urls, mediaShort, hasMedia)
+	post.Links = mergeMediaTailLinks(text, tweet.Legacy.Extended.Media, post.Links)
+	post.Links = resolveBodyLinkIndices(text, post.Links)
 	return post
 }
 
@@ -480,6 +510,78 @@ func mapBodyLinks(urls []graphQLURL, mediaShort map[string]bool, hasMedia bool) 
 		links = append(links, link)
 	}
 	return links
+}
+
+// mergeMediaTailLinks adds Media t.co spans when entities.urls omitted them
+// (common for photo posts that still embed the short URL in full_text).
+func mergeMediaTailLinks(text string, media []graphQLMedia, links []domain.BodyLink) []domain.BodyLink {
+	seen := make(map[string]bool, len(links))
+	for _, l := range links {
+		if l.URL != "" {
+			seen[l.URL] = true
+		}
+	}
+	out := append([]domain.BodyLink(nil), links...)
+	for _, m := range media {
+		if m.URL == "" || seen[m.URL] {
+			continue
+		}
+		start, end, ok := utf16IndexOf(text, m.URL)
+		if !ok {
+			continue
+		}
+		out = append(out, domain.BodyLink{
+			URL:       m.URL,
+			Display:   m.DisplayURL,
+			Target:    m.ExpandedURL,
+			Start:     start,
+			End:       end,
+			MediaTail: true,
+		})
+		seen[m.URL] = true
+	}
+	return out
+}
+
+func resolveBodyLinkIndices(text string, links []domain.BodyLink) []domain.BodyLink {
+	if len(links) == 0 {
+		return links
+	}
+	units := utf16.Encode([]rune(text))
+	out := append([]domain.BodyLink(nil), links...)
+	for i := range out {
+		l := &out[i]
+		if l.URL == "" {
+			continue
+		}
+		invalid := l.End <= l.Start || l.End > len(units) || l.Start < 0
+		if !invalid {
+			span := string(utf16.Decode(units[l.Start:l.End]))
+			if span != l.URL {
+				invalid = true
+			}
+		}
+		if !invalid {
+			continue
+		}
+		if start, end, ok := utf16IndexOf(text, l.URL); ok {
+			l.Start, l.End = start, end
+		}
+	}
+	return out
+}
+
+func utf16IndexOf(text, sub string) (start, end int, ok bool) {
+	if sub == "" {
+		return 0, 0, false
+	}
+	idx := strings.Index(text, sub)
+	if idx < 0 {
+		return 0, 0, false
+	}
+	start = len(utf16.Encode([]rune(text[:idx])))
+	end = start + len(utf16.Encode([]rune(sub)))
+	return start, end, true
 }
 
 func isMediaExpandedURL(expanded string) bool {

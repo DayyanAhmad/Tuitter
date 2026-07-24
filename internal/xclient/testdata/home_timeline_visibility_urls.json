@@ -1,0 +1,109 @@
+{
+  "data": {
+    "home": {
+      "home_timeline_urt": {
+        "instructions": [
+          {
+            "type": "TimelineAddEntries",
+            "entries": [
+              {
+                "entryId": "tweet-vis",
+                "content": {
+                  "itemContent": {
+                    "tweet_results": {
+                      "result": {
+                        "__typename": "TweetWithVisibilityResults",
+                        "tweet": {
+                          "__typename": "Tweet",
+                          "rest_id": "70",
+                          "core": {
+                            "user_results": {
+                              "result": {
+                                "legacy": {
+                                  "name": "Lex",
+                                  "screen_name": "lexrus"
+                                }
+                              }
+                            }
+                          },
+                          "legacy": {
+                            "full_text": "img2three.js https://t.co/Qm1FFzSZX3",
+                            "created_at": "Thu Jul 23 12:00:00 +0000 2026",
+                            "favorite_count": 43,
+                            "reply_count": 2,
+                            "favorited": false,
+                            "entities": {
+                              "urls": [
+                                {
+                                  "url": "https://t.co/Qm1FFzSZX3",
+                                  "expanded_url": "https://img2three.js.org/",
+                                  "display_url": "img2three.js.org",
+                                  "indices": [13, 36]
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "entryId": "tweet-media-only",
+                "content": {
+                  "itemContent": {
+                    "tweet_results": {
+                      "result": {
+                        "__typename": "Tweet",
+                        "rest_id": "71",
+                        "core": {
+                          "user_results": {
+                            "result": {
+                              "legacy": {
+                                "name": "DNS",
+                                "screen_name": "tekkenUlsan"
+                              }
+                            }
+                          }
+                        },
+                        "legacy": {
+                          "full_text": "Very UK https://t.co/VMKAMdl8g3",
+                          "created_at": "Thu Jul 23 11:00:00 +0000 2026",
+                          "favorite_count": 29,
+                          "reply_count": 0,
+                          "entities": {
+                            "urls": []
+                          },
+                          "extended_entities": {
+                            "media": [
+                              {
+                                "type": "photo",
+                                "media_url_https": "https://pbs.twimg.com/media/coffee.jpg",
+                                "url": "https://t.co/VMKAMdl8g3",
+                                "expanded_url": "https://x.com/tekkenUlsan/status/71/photo/1",
+                                "display_url": "pic.x.com/VMKAMdl8g3",
+                                "indices": [8, 31]
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "entryId": "cursor-bottom",
+                "content": {
+                  "cursorType": "Bottom",
+                  "value": "cursor-vis"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

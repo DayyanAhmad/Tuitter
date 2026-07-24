@@ -153,6 +153,102 @@ func TestLoadHomeTimelineMapsURLEntitiesOntoPostLinks(t *testing.T) {
 	}
 }
 
+func TestLoadHomeTimelineMapsNoteTweetEntitySetOntoPostLinks(t *testing.T) {
+	fixture, err := os.ReadFile("testdata/home_timeline_note_tweet_urls.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(fixture)
+	}))
+	defer server.Close()
+
+	posts, err := New(server.Client(), server.URL).LoadHomeTimeline(
+		context.Background(),
+		Session{AuthToken: "session-token", CT0: "csrf-value"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(posts) != 1 {
+		t.Fatalf("got %d posts, want 1", len(posts))
+	}
+	post := posts[0]
+	if !strings.Contains(post.Text, "Multi-select fields for Projects") {
+		t.Fatalf("expected note_tweet body, got %q", post.Text)
+	}
+	if len(post.Links) != 1 {
+		t.Fatalf("Links = %#v, want 1 from note entity_set", post.Links)
+	}
+	link := post.Links[0]
+	if link.Display != "github.blog/changelog/2026…" {
+		t.Errorf("Display = %q", link.Display)
+	}
+	if link.Target != "https://github.blog/changelog/2026-07-22-multi-select/" {
+		t.Errorf("Target = %q", link.Target)
+	}
+	if link.Start != 196 || link.End != 219 {
+		t.Errorf("indices = [%d,%d], want [196,219]", link.Start, link.End)
+	}
+}
+
+func TestLoadHomeTimelineUnwrapsVisibilityAndSynthesizesMediaTail(t *testing.T) {
+	fixture, err := os.ReadFile("testdata/home_timeline_visibility_urls.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(fixture)
+	}))
+	defer server.Close()
+
+	posts, err := New(server.Client(), server.URL).LoadHomeTimeline(
+		context.Background(),
+		Session{AuthToken: "session-token", CT0: "csrf-value"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(posts) != 2 {
+		t.Fatalf("got %d posts, want 2", len(posts))
+	}
+
+	wrapped := posts[0]
+	if wrapped.ID != "70" {
+		t.Fatalf("visibility-wrapped ID = %q, want 70", wrapped.ID)
+	}
+	if len(wrapped.Links) != 1 {
+		t.Fatalf("wrapped Links = %#v, want 1", wrapped.Links)
+	}
+	if wrapped.Links[0].Display != "img2three.js.org" {
+		t.Errorf("wrapped Display = %q", wrapped.Links[0].Display)
+	}
+	if wrapped.Links[0].Start != 13 || wrapped.Links[0].End != 36 {
+		t.Errorf("wrapped indices = [%d,%d]", wrapped.Links[0].Start, wrapped.Links[0].End)
+	}
+
+	mediaOnly := posts[1]
+	if mediaOnly.ID != "71" {
+		t.Fatalf("media-only ID = %q, want 71", mediaOnly.ID)
+	}
+	if len(mediaOnly.Links) != 1 {
+		t.Fatalf("media-only Links = %#v, want synthesized MediaTail", mediaOnly.Links)
+	}
+	if !mediaOnly.Links[0].MediaTail {
+		t.Error("media-only link should be MediaTail")
+	}
+	if mediaOnly.Links[0].URL != "https://t.co/VMKAMdl8g3" {
+		t.Errorf("media-only URL = %q", mediaOnly.Links[0].URL)
+	}
+	if mediaOnly.Links[0].Start != 8 || mediaOnly.Links[0].End != 31 {
+		t.Errorf("media-only indices = [%d,%d]", mediaOnly.Links[0].Start, mediaOnly.Links[0].End)
+	}
+}
+
 func TestLoadHomeTimelineMapsAuthFailureToSessionExpired(t *testing.T) {
 	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
 		t.Run(http.StatusText(status), func(t *testing.T) {
