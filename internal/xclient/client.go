@@ -321,7 +321,8 @@ type graphQLTweet struct {
 		ReplyCount    int    `json:"reply_count"`
 		Favorited     bool   `json:"favorited"`
 		Entities      struct {
-			URLs []graphQLURL `json:"urls"`
+			URLs  []graphQLURL   `json:"urls"`
+			Media []graphQLMedia `json:"media"`
 		} `json:"entities"`
 		Extended struct {
 			Media []graphQLMedia `json:"media"`
@@ -464,8 +465,9 @@ func (tweet *graphQLTweet) post() domain.Post {
 		URL:          "https://x.com/" + screenName + "/status/" + tweet.ID,
 	}
 	mediaShort := make(map[string]bool)
-	for _, media := range tweet.Legacy.Extended.Media {
-		if media.Type == "photo" && media.Image != "" {
+	for _, media := range tweetMediaItems(tweet) {
+		// Photos and video/GIF posters share media_url_https — show as Timeline thumb.
+		if media.Image != "" && (media.Type == "photo" || media.Type == "video" || media.Type == "animated_gif") {
 			post.MediaURLs = append(post.MediaURLs, media.Image)
 		}
 		if media.URL != "" {
@@ -482,9 +484,16 @@ func (tweet *graphQLTweet) post() domain.Post {
 		urls = tweet.Legacy.Entities.URLs
 	}
 	post.Links = mapBodyLinks(urls, mediaShort, hasMedia)
-	post.Links = mergeMediaTailLinks(text, tweet.Legacy.Extended.Media, post.Links)
+	post.Links = mergeMediaTailLinks(text, tweetMediaItems(tweet), post.Links)
 	post.Links = resolveBodyLinkIndices(text, post.Links)
 	return post
+}
+
+func tweetMediaItems(tweet *graphQLTweet) []graphQLMedia {
+	if media := tweet.Legacy.Extended.Media; len(media) > 0 {
+		return media
+	}
+	return tweet.Legacy.Entities.Media
 }
 
 func mapBodyLinks(urls []graphQLURL, mediaShort map[string]bool, hasMedia bool) []domain.BodyLink {

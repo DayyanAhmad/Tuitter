@@ -1,0 +1,79 @@
+{
+  "data": {
+    "home": {
+      "home_timeline_urt": {
+        "instructions": [
+          {
+            "type": "TimelineAddEntries",
+            "entries": [
+              {
+                "entryId": "tweet-gif-poster",
+                "content": {
+                  "itemContent": {
+                    "tweet_results": {
+                      "result": {
+                        "__typename": "Tweet",
+                        "rest_id": "80",
+                        "core": {
+                          "user_results": {
+                            "result": {
+                              "legacy": {
+                                "name": "David Haz",
+                                "screen_name": "davidhdev"
+                              }
+                            }
+                          }
+                        },
+                        "legacy": {
+                          "full_text": "When the rainy season hits the web, just wipe it away with your cursor.\nhttps://t.co/canvas01 https://t.co/UFe8rIOPGE",
+                          "created_at": "Thu Jul 23 12:00:00 +0000 2026",
+                          "favorite_count": 79,
+                          "reply_count": 2,
+                          "entities": {
+                            "urls": [
+                              {
+                                "url": "https://t.co/canvas01",
+                                "expanded_url": "https://canvasui.dev/docs/components",
+                                "display_url": "canvasui.dev/docs/component…",
+                                "indices": [72, 93]
+                              },
+                              {
+                                "url": "https://t.co/UFe8rIOPGE",
+                                "expanded_url": "https://x.com/davidhdev/status/80/photo/1",
+                                "display_url": "pic.x.com/UFe8rIOPGE",
+                                "indices": [94, 117]
+                              }
+                            ]
+                          },
+                          "extended_entities": {
+                            "media": [
+                              {
+                                "type": "animated_gif",
+                                "media_url_https": "https://pbs.twimg.com/tweet_video_thumb/rain.jpg",
+                                "url": "https://t.co/UFe8rIOPGE",
+                                "expanded_url": "https://x.com/davidhdev/status/80/photo/1",
+                                "display_url": "pic.x.com/UFe8rIOPGE",
+                                "indices": [94, 117]
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "entryId": "cursor-bottom",
+                "content": {
+                  "cursorType": "Bottom",
+                  "value": "cursor-gif"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

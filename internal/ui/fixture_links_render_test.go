@@ -28,6 +28,7 @@ func TestFixtureTimelineHidesMappedTco(t *testing.T) {
 		"home_timeline_with_urls.json",
 		"home_timeline_note_tweet_urls.json",
 		"home_timeline_visibility_urls.json",
+		"home_timeline_gif_poster.json",
 	}
 	root := filepath.Join("..", "xclient", "testdata")
 
@@ -75,6 +76,13 @@ func TestFixtureTimelineHidesMappedTco(t *testing.T) {
 				}
 				if !strings.Contains(plain, "Very UK") {
 					t.Fatalf("missing media-only body:\n%s", plain)
+				}
+			case "home_timeline_gif_poster.json":
+				if !strings.Contains(plain, "canvasui.dev/docs/component") {
+					t.Fatalf("missing body display label:\n%s", plain)
+				}
+				if strings.Contains(plain, "pic.x.com") {
+					t.Fatalf("media tail should be omitted when poster Media shown:\n%s", plain)
 				}
 			}
 		})

@@ -63,7 +63,11 @@ func TestLoadHomeTimelineMapsFixtureAndAuthenticatesRequest(t *testing.T) {
 	if first.URL != "https://x.com/alice/status/1" {
 		t.Errorf("first URL = %q", first.URL)
 	}
-	wantMedia := []string{"https://pbs.twimg.com/1.jpg", "https://pbs.twimg.com/2.jpg"}
+	wantMedia := []string{
+		"https://pbs.twimg.com/1.jpg",
+		"https://pbs.twimg.com/skip-video.jpg",
+		"https://pbs.twimg.com/2.jpg",
+	}
 	if len(first.MediaURLs) != len(wantMedia) {
 		t.Fatalf("first MediaURLs = %#v, want %#v", first.MediaURLs, wantMedia)
 	}
@@ -246,6 +250,43 @@ func TestLoadHomeTimelineUnwrapsVisibilityAndSynthesizesMediaTail(t *testing.T) 
 	}
 	if mediaOnly.Links[0].Start != 8 || mediaOnly.Links[0].End != 31 {
 		t.Errorf("media-only indices = [%d,%d]", mediaOnly.Links[0].Start, mediaOnly.Links[0].End)
+	}
+}
+
+func TestLoadHomeTimelineUsesGifPosterAsMediaAndMarksMediaTail(t *testing.T) {
+	fixture, err := os.ReadFile("testdata/home_timeline_gif_poster.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(fixture)
+	}))
+	defer server.Close()
+
+	posts, err := New(server.Client(), server.URL).LoadHomeTimeline(
+		context.Background(),
+		Session{AuthToken: "session-token", CT0: "csrf-value"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(posts) != 1 {
+		t.Fatalf("got %d posts, want 1", len(posts))
+	}
+	post := posts[0]
+	if len(post.MediaURLs) != 1 || post.MediaURLs[0] != "https://pbs.twimg.com/tweet_video_thumb/rain.jpg" {
+		t.Fatalf("MediaURLs = %#v, want GIF poster", post.MediaURLs)
+	}
+	if len(post.Links) != 2 {
+		t.Fatalf("Links = %#v, want body + media tail", post.Links)
+	}
+	if post.Links[0].Display != "canvasui.dev/docs/component…" || post.Links[0].MediaTail {
+		t.Errorf("body link = %#v", post.Links[0])
+	}
+	if !post.Links[1].MediaTail || post.Links[1].Display != "pic.x.com/UFe8rIOPGE" {
+		t.Errorf("media link = %#v", post.Links[1])
 	}
 }
 
