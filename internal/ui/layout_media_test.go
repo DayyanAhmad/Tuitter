@@ -229,7 +229,7 @@ func TestVisibleRangeBudgetsWrapUnderLines(t *testing.T) {
 	model.height = 40
 	model.width = 80
 	model.media = map[string]activeMedia{
-		"g": {postID: "g", ready: true, placeholders: "IMG"},
+		"f": {postID: "f", ready: true, placeholders: "IMG"},
 	}
 
 	start, end := model.visibleRange()
