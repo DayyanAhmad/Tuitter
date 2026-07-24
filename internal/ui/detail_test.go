@@ -653,12 +653,12 @@ func TestDetailShowsLoadMoreHintWhenCursorExists(t *testing.T) {
 	if !strings.Contains(view, "page-one reply") {
 		t.Fatalf("want first-page reply:\n%s", view)
 	}
-	if !strings.Contains(strings.ToLower(view), "more") || !strings.Contains(view, "m") {
+	if !strings.Contains(view, "More replies · press m") {
 		t.Fatalf("want load-more hint when cursor exists:\n%s", view)
 	}
 	footer := model.footerText()
-	if !strings.Contains(footer, "m") {
-		t.Fatalf("Detail footer should mention m when more replies exist:\n%s", footer)
+	if !strings.Contains(footer, "m more") {
+		t.Fatalf("Detail footer should mention m more when more replies exist:\n%s", footer)
 	}
 }
 
@@ -766,7 +766,7 @@ func TestDetailHelpListsLoadMore(t *testing.T) {
 	updated, _ = model.Update(key("?"))
 	model = updated.(Model)
 	help := model.helpText()
-	if !strings.Contains(help, "m") || !strings.Contains(strings.ToLower(help), "more") {
+	if !strings.Contains(help, "m      load more replies") {
 		t.Fatalf("Detail help should list m for load more:\n%s", help)
 	}
 }
