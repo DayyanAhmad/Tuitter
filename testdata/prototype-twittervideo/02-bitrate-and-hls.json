@@ -1,0 +1,26 @@
+[
+  {
+    "type": "video",
+    "media_url_https": "https://pbs.twimg.com/thumb.jpg",
+    "original_info": { "width": 1280, "height": 720 },
+    "video_info": {
+      "duration_millis": 12000,
+      "variants": [
+        {
+          "content_type": "application/x-mpegURL",
+          "url": "https://video.twimg.com/pl/playlist.m3u8"
+        },
+        {
+          "content_type": "video/mp4",
+          "bitrate": 832000,
+          "url": "https://video-low.mp4"
+        },
+        {
+          "content_type": "video/mp4",
+          "bitrate": 2176000,
+          "url": "https://video-high.mp4"
+        }
+      ]
+    }
+  }
+]

@@ -1,0 +1,16 @@
+[
+  {
+    "type": "video",
+    "media_url_https": "https://pbs.twimg.com/ad-poster.jpg",
+    "additional_media_info": { "embeddable": false },
+    "video_info": {
+      "variants": [
+        {
+          "content_type": "video/mp4",
+          "bitrate": 2176000,
+          "url": "https://video-should-not-open.mp4"
+        }
+      ]
+    }
+  }
+]

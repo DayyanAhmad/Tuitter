@@ -1,0 +1,17 @@
+[
+  {
+    "type": "video",
+    "media_url_https": "https://pbs.twimg.com/demo-poster.jpg",
+    "original_info": { "width": 640, "height": 360 },
+    "video_info": {
+      "duration_millis": 5000,
+      "variants": [
+        {
+          "content_type": "video/mp4",
+          "bitrate": 512000,
+          "url": ".scratch/prototype-sample.mp4"
+        }
+      ]
+    }
+  }
+]

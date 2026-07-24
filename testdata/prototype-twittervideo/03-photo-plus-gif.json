@@ -1,0 +1,19 @@
+[
+  {
+    "type": "photo",
+    "media_url_https": "https://pbs.twimg.com/still.jpg"
+  },
+  {
+    "type": "animated_gif",
+    "media_url_https": "https://pbs.twimg.com/gif-poster.jpg",
+    "video_info": {
+      "variants": [
+        {
+          "content_type": "video/mp4",
+          "bitrate": 0,
+          "url": "https://video.twimg.com/tweet_video/gif.mp4"
+        }
+      ]
+    }
+  }
+]

@@ -1,0 +1,14 @@
+[
+  {
+    "type": "photo",
+    "media_url_https": "https://pbs.twimg.com/1.jpg"
+  },
+  {
+    "type": "video",
+    "media_url_https": "https://pbs.twimg.com/skip-video.jpg"
+  },
+  {
+    "type": "photo",
+    "media_url_https": "https://pbs.twimg.com/2.jpg"
+  }
+]
