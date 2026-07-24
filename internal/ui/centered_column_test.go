@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/local/xeeting/internal/domain"
 )
 
@@ -64,6 +65,56 @@ func TestNarrowTerminalIsFullBleed(t *testing.T) {
 		if leadingSpaces(bodyLine) != 2 {
 			t.Fatalf("width %d post body should keep 2-col inner indent only, got %d:\n%q", width, leadingSpaces(bodyLine), bodyLine)
 		}
+	}
+}
+
+func TestWideChromeFitsReaderColumn(t *testing.T) {
+	model := NewModel([]domain.Post{{
+		ID: "1", DisplayName: "Ada", Handle: "@ada", Text: "chrome-fit-body",
+	}})
+	model.width = 120
+	model.height = 40
+	model.loadErr = errString(strings.Repeat("network-down-", 12))
+	model.help = true
+
+	view := model.View()
+	const left, contentW = 20, 80 // (120-80)/2, readerColumnCap
+
+	assertFits := func(name, line string) {
+		t.Helper()
+		if line == "" {
+			t.Fatalf("missing %s:\n%s", name, view)
+		}
+		if leadingSpaces(line) != left {
+			t.Fatalf("%s left margin = %d, want %d:\n%q", name, leadingSpaces(line), left, line)
+		}
+		rest := line[left:]
+		if got := lipgloss.Width(rest); got > contentW {
+			t.Fatalf("%s after left-margin strip width = %d, want ≤ %d:\n%q", name, got, contentW, line)
+		}
+		// Equal side margins: line must not spill past left+contentWidth.
+		if got := lipgloss.Width(line); got > left+contentW {
+			t.Fatalf("%s breaks right margin: width %d > %d:\n%q", name, got, left+contentW, line)
+		}
+	}
+
+	assertFits("footer", lineContaining(view, "enter detail"))
+	assertFits("error", lineContaining(view, "Could not refresh Timeline"))
+
+	sawHelp := false
+	for _, line := range strings.Split(view, "\n") {
+		trim := strings.TrimLeft(line, " ")
+		if !(strings.HasPrefix(trim, "╭") || strings.HasPrefix(trim, "│") || strings.HasPrefix(trim, "╰")) {
+			continue
+		}
+		if leadingSpaces(line) != left {
+			continue // reply thread gutter sits at left+2
+		}
+		sawHelp = true
+		assertFits("help/error box", line)
+	}
+	if !sawHelp {
+		t.Fatalf("missing help/error border box:\n%s", view)
 	}
 }
 

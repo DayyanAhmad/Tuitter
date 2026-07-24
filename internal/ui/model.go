@@ -409,10 +409,24 @@ func (m Model) applyReaderColumn(s string) string {
 	return strings.Join(lines, "\n")
 }
 
+// renderChrome renders s with style fitted to contentWidth.
+// lipgloss Width is the content box; borders sit outside it, so bordered
+// styles shrink until the total rendered width is ≤ contentWidth.
+func (m Model) renderChrome(style lipgloss.Style, s string) string {
+	w := m.contentWidth()
+	if over := lipgloss.Width(style.Width(w).Render("x")) - w; over > 0 {
+		w -= over
+		if w < 1 {
+			w = 1
+		}
+	}
+	return style.Width(w).Render(s)
+}
+
 func (m Model) View() string {
 	top := m.chromeTop()
 	if m.expired {
-		top += errorStyle.Render("Session expired; Session cookies must be re-imported.")
+		top += m.renderChrome(errorStyle, "Session expired; Session cookies must be re-imported.")
 		return m.applyReaderColumn(m.pinFooter(top, ""))
 	}
 
@@ -448,15 +462,15 @@ func (m Model) chromeTop() string {
 		return top.String()
 	}
 	if m.loadErr != nil {
-		top.WriteString(errorStyle.Render("Could not refresh Timeline: " + m.loadErr.Error()))
+		top.WriteString(m.renderChrome(errorStyle, "Could not refresh Timeline: "+m.loadErr.Error()))
 		top.WriteString("\n\n")
 	}
 	if m.likeErr != nil {
-		top.WriteString(errorStyle.Render("Could not update Like: " + m.likeErr.Error()))
+		top.WriteString(m.renderChrome(errorStyle, "Could not update Like: "+m.likeErr.Error()))
 		top.WriteString("\n\n")
 	}
 	if m.urlErr != nil {
-		top.WriteString(errorStyle.Render("Could not use Post URL: " + m.urlErr.Error()))
+		top.WriteString(m.renderChrome(errorStyle, "Could not use Post URL: "+m.urlErr.Error()))
 		top.WriteString("\n\n")
 	}
 	return top.String()
@@ -464,9 +478,9 @@ func (m Model) chromeTop() string {
 
 // footerBlock is the help overlay (if open) plus the status footer.
 func (m Model) footerBlock() string {
-	footer := footerStyle.Render(m.footerText())
+	footer := m.renderChrome(footerStyle, m.footerText())
 	if m.help {
-		footer = helpStyle.Render(m.helpText()) + "\n" + footer
+		footer = m.renderChrome(helpStyle, m.helpText()) + "\n" + footer
 	}
 	return footer
 }
@@ -862,7 +876,8 @@ func (m Model) postView(post domain.Post, focused bool) string {
 					block = overlayThumbHint(block, hint, cols)
 				}
 			}
-			view += "\n" + m.indentMediaBlock(block)
+			// Post-inner indent only; column leftMargin comes from applyReaderColumn.
+			view += "\n" + indentLines(postInnerPad(), block)
 		}
 	}
 	view += "\n" + postInnerPad() + engagement
@@ -880,13 +895,6 @@ const postInnerIndentCols = 2
 
 func postInnerPad() string {
 	return strings.Repeat(" ", postInnerIndentCols)
-}
-
-// indentMediaBlock applies the Post-inner indent to every Media row.
-// Column leftMargin is added later by applyReaderColumn in View so Kitty
-// placeholders share the centered Reader strip with Post text (not the gutter).
-func (m Model) indentMediaBlock(block string) string {
-	return indentLines(postInnerPad(), block)
 }
 
 func indentLines(prefix, block string) string {

@@ -22,8 +22,16 @@ func TestFooterSticksToBottomOfTerminal(t *testing.T) {
 		t.Fatalf("View height = %d, want %d (sticky footer fill)", got, model.height)
 	}
 	lines := strings.Split(view, "\n")
-	last := lines[len(lines)-1]
-	if !strings.Contains(last, "enter") && !strings.Contains(last, "like") {
-		t.Fatalf("last line should be footer, got %q", last)
+	// Footer may wrap within contentWidth; the bottom lines must still be the footer block.
+	footerH := lipgloss.Height(model.footerBlock())
+	if footerH < 1 {
+		footerH = 1
+	}
+	if footerH > len(lines) {
+		t.Fatalf("footer height %d > view lines %d", footerH, len(lines))
+	}
+	bottom := strings.Join(lines[len(lines)-footerH:], "\n")
+	if !strings.Contains(bottom, "enter") && !strings.Contains(bottom, "like") {
+		t.Fatalf("bottom of view should be footer, got %q", bottom)
 	}
 }
