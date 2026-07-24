@@ -431,8 +431,8 @@ func (m Model) estimatePostLines(index int) int {
 
 	if m.mode == modeTimeline && m.timelineWide() && len(post.MediaURLs) > 0 {
 		thumbCols, thumbRows := m.timelineThumbCells()
-		bodyLines := lipgloss.Height(textStyle.Width(m.timelineBodyWidth(thumbCols)).Render(post.Text))
-		return 1 + max(thumbRows, bodyLines) + 1 + 1
+		cardLines := m.timelineMediaCardLineCount(post.Text, thumbCols, thumbRows)
+		return 1 + cardLines + 1 + 1
 	}
 
 	// header + wrapped body + engagement + blank gap
@@ -539,8 +539,7 @@ func (m Model) postView(post domain.Post, focused bool) string {
 	if m.mode == modeTimeline && m.timelineWide() && hasMedia {
 		thumbCols, thumbRows := m.timelineThumbCells()
 		thumb := m.mediaThumbBlock(post.ID, thumbCols, thumbRows)
-		body := textStyle.Width(m.timelineBodyWidth(thumbCols)).Render(post.Text)
-		card := joinSideBySide(thumb, body, thumbCols)
+		card := m.timelineMediaCard(thumb, post.Text, thumbCols, thumbRows)
 		return header + "\n" + indentLines("  ", card) + "\n  " + engagement
 	}
 

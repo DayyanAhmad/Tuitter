@@ -344,3 +344,46 @@ func joinSideBySide(thumbBlock, bodyBlock string, thumbCols int) string {
 	}
 	return strings.Join(out, "\n")
 }
+
+func (m Model) timelineMediaCard(thumbBlock, text string, thumbCols, thumbRows int) string {
+	narrowW := m.timelineBodyWidth(thumbCols)
+	narrowRendered := textStyle.Width(narrowW).Render(text)
+	narrowLines := strings.Split(narrowRendered, "\n")
+
+	var besideLines []string
+	var underLines []string
+	if len(narrowLines) <= thumbRows {
+		besideLines = narrowLines
+	} else {
+		besideLines = narrowLines[:thumbRows]
+		overflow := strings.Join(narrowLines[thumbRows:], " ")
+		fullW := m.width
+		if fullW <= 0 {
+			fullW = 80
+		}
+		underRendered := textStyle.Width(fullW).Render(overflow)
+		underLines = strings.Split(underRendered, "\n")
+	}
+
+	card := joinSideBySide(thumbBlock, strings.Join(besideLines, "\n"), thumbCols)
+	if len(underLines) > 0 {
+		card += "\n" + strings.Join(underLines, "\n")
+	}
+	return card
+}
+
+func (m Model) timelineMediaCardLineCount(text string, thumbCols, thumbRows int) int {
+	narrowW := m.timelineBodyWidth(thumbCols)
+	narrowRendered := textStyle.Width(narrowW).Render(text)
+	narrowLines := strings.Split(narrowRendered, "\n")
+	if len(narrowLines) <= thumbRows {
+		return max(thumbRows, len(narrowLines))
+	}
+	overflow := strings.Join(narrowLines[thumbRows:], " ")
+	fullW := m.width
+	if fullW <= 0 {
+		fullW = 80
+	}
+	underRendered := textStyle.Width(fullW).Render(overflow)
+	return thumbRows + lipgloss.Height(underRendered)
+}

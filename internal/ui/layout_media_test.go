@@ -165,6 +165,84 @@ func TestLoadingMediaReservesThumbBoxHeight(t *testing.T) {
 	}
 }
 
+func TestWideTimelineLongBodyWrapsUnderThumb(t *testing.T) {
+	long := strings.Repeat("wrapword ", 120)
+	model := NewModel([]domain.Post{{
+		ID: "1", DisplayName: "A", Handle: "@a", Text: long,
+		MediaURLs: []string{"https://example.com/1.jpg"},
+		LikeCount: 2, ReplyCount: 1,
+	}})
+	model.width = 80
+	model.media = map[string]activeMedia{
+		"1": {postID: "1", ready: true, placeholders: "MEDIA"},
+	}
+	view := model.postView(model.posts[0], true)
+	lines := strings.Split(view, "\n")
+
+	engIdx := -1
+	for i, line := range lines {
+		if strings.Contains(line, "Like 2") {
+			engIdx = i
+			break
+		}
+	}
+	if engIdx < 0 {
+		t.Fatalf("missing engagement:\n%s", view)
+	}
+
+	sideBySide := 0
+	underThumb := 0
+	gutter := 2 + timelineThumbMaxCols + 1
+	for _, line := range lines[1:engIdx] {
+		idx := strings.Index(line, "wrapword")
+		if idx < 0 {
+			continue
+		}
+		if idx >= gutter {
+			sideBySide++
+		} else {
+			underThumb++
+		}
+	}
+	if sideBySide != timelineThumbMaxRows {
+		t.Fatalf("want %d side-by-side rows beside thumb, got %d:\n%s", timelineThumbMaxRows, sideBySide, view)
+	}
+	if underThumb < 2 {
+		t.Fatalf("long body should continue full-width under thumb, got %d under rows:\n%s", underThumb, view)
+	}
+}
+
+func TestVisibleRangeBudgetsWrapUnderLines(t *testing.T) {
+	long := strings.Repeat("packword ", 120)
+	posts := make([]domain.Post, 10)
+	for i := range posts {
+		posts[i] = domain.Post{
+			ID:   string(rune('a' + i)),
+			Text: "short-" + string(rune('a'+i)),
+		}
+	}
+	posts[5].Text = long
+	posts[5].MediaURLs = []string{"https://example.com/1.jpg"}
+
+	model := NewModel(posts)
+	model.focus = 5
+	model.height = 40
+	model.width = 80
+	model.media = map[string]activeMedia{
+		"g": {postID: "g", ready: true, placeholders: "IMG"},
+	}
+
+	start, end := model.visibleRange()
+	if end-start < 3 {
+		t.Fatalf("visible range %d:%d too small; wrap-under height not budgeted", start, end)
+	}
+
+	view := model.View()
+	if !strings.Contains(view, "short-e") || !strings.Contains(view, "short-g") {
+		t.Fatalf("want neighbors around long Focus Media Post:\n%s", view)
+	}
+}
+
 func TestDetailMediaPostStaysStacked(t *testing.T) {
 	model := NewModel([]domain.Post{{
 		ID: "1", DisplayName: "A", Handle: "@a", Text: "hello",
