@@ -2,11 +2,13 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/local/xeeting/internal/domain"
+	"github.com/local/xeeting/internal/xclient"
 )
 
 func TestEnterOpensDetailEscReturnsToTimeline(t *testing.T) {
@@ -201,6 +203,137 @@ func TestEnterShowsPostThenLoadingThenReplies(t *testing.T) {
 	// Reply Media must stay text-only (no Kitty placeholder path for replies).
 	if strings.Contains(view, "U+") || strings.Contains(view, "\x1b_G") {
 		t.Fatalf("reply rows must not render Kitty Media:\n%s", view)
+	}
+}
+
+func TestDetailEmptyRepliesShowsEmptyState(t *testing.T) {
+	replies := &fakeRepliesLoader{posts: nil}
+	model := NewLiveModel([]domain.Post{{
+		ID: "focal", Text: "original", ReplyCount: 0,
+	}}, nil, fakeLikeToggler{}).WithRepliesLoader(replies)
+	model.fetcher = nil
+
+	updated, cmd := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = updated.(Model)
+	if !strings.Contains(model.View(), "Loading replies") {
+		t.Fatalf("want loading before empty result:\n%s", model.View())
+	}
+
+	updated, _ = model.Update(execCmd(cmd))
+	model = updated.(Model)
+	view := model.View()
+	if strings.Contains(view, "Loading replies") {
+		t.Fatalf("empty must not leave endless spinner:\n%s", view)
+	}
+	if !strings.Contains(view, "No replies") {
+		t.Fatalf("want empty replies state:\n%s", view)
+	}
+	if !strings.Contains(view, "original") {
+		t.Fatalf("original Post must remain:\n%s", view)
+	}
+}
+
+func TestDetailRepliesFetchErrorShowsErrorState(t *testing.T) {
+	replies := &fakeRepliesLoader{err: errors.New("network unavailable")}
+	model := NewLiveModel([]domain.Post{{
+		ID: "focal", Text: "original", ReplyCount: 2,
+	}}, nil, fakeLikeToggler{}).WithRepliesLoader(replies)
+	model.fetcher = nil
+
+	updated, cmd := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = updated.(Model)
+	updated, _ = model.Update(execCmd(cmd))
+	model = updated.(Model)
+
+	view := model.View()
+	if strings.Contains(view, "Loading replies") {
+		t.Fatalf("error must clear loading:\n%s", view)
+	}
+	if !strings.Contains(view, "Could not load replies") || !strings.Contains(view, "network unavailable") {
+		t.Fatalf("want replies error state:\n%s", view)
+	}
+	if !strings.Contains(view, "original") {
+		t.Fatalf("original Post must remain on replies error:\n%s", view)
+	}
+}
+
+func TestDetailRepliesSessionExpiryHardStopsReader(t *testing.T) {
+	replies := &fakeRepliesLoader{err: xclient.ErrSessionExpired}
+	model := NewLiveModel([]domain.Post{{
+		ID: "focal", Text: "original",
+	}}, nil, fakeLikeToggler{}).WithRepliesLoader(replies)
+	model.fetcher = nil
+
+	updated, cmd := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = updated.(Model)
+	updated, quit := model.Update(execCmd(cmd))
+	model = updated.(Model)
+
+	if !model.SessionExpired() {
+		t.Fatal("SessionExpired() = false, want true after replies auth failure")
+	}
+	if len(model.posts) != 0 {
+		t.Fatalf("posts after Session expiry = %#v, want none", model.posts)
+	}
+	if !strings.Contains(model.View(), "re-import") {
+		t.Fatalf("View() = %q, want re-import guidance", model.View())
+	}
+	if quit == nil {
+		t.Fatal("Session expiry must quit the Reader")
+	}
+	if _, ok := quit().(tea.QuitMsg); !ok {
+		t.Fatalf("quit command message = %T, want tea.QuitMsg", quit())
+	}
+	_, retry := model.Update(key("r"))
+	if retry != nil {
+		t.Fatal("refresh must be disabled after Session expiry")
+	}
+}
+
+func TestDetailIgnoresStaleRepliesAfterEscAndReEnter(t *testing.T) {
+	replies := &fakeRepliesLoader{posts: []domain.Post{
+		{ID: "a1", Text: "reply for post A"},
+	}}
+	model := NewLiveModel([]domain.Post{
+		{ID: "post-a", Text: "post A body"},
+		{ID: "post-b", Text: "post B body"},
+	}, nil, fakeLikeToggler{}).WithRepliesLoader(replies)
+	model.fetcher = nil
+
+	updated, cmdA := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = updated.(Model)
+	staleMsg := execCmd(cmdA)
+
+	updated, _ = model.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	model = updated.(Model)
+
+	replies.posts = []domain.Post{{ID: "b1", Text: "reply for post B"}}
+	updated, _ = model.Update(key("j"))
+	model = updated.(Model)
+	updated, cmdB := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = updated.(Model)
+	if !strings.Contains(model.View(), "Loading replies") {
+		t.Fatalf("re-Enter should show loading for post B:\n%s", model.View())
+	}
+
+	updated, _ = model.Update(staleMsg)
+	model = updated.(Model)
+	view := model.View()
+	if strings.Contains(view, "reply for post A") {
+		t.Fatalf("stale replies for post A must be ignored:\n%s", view)
+	}
+	if !strings.Contains(view, "Loading replies") {
+		t.Fatalf("stale apply must leave post B loading:\n%s", view)
+	}
+
+	updated, _ = model.Update(execCmd(cmdB))
+	model = updated.(Model)
+	view = model.View()
+	if !strings.Contains(view, "reply for post B") {
+		t.Fatalf("want post B replies after fresh load:\n%s", view)
+	}
+	if strings.Contains(view, "reply for post A") {
+		t.Fatalf("post A replies must never appear:\n%s", view)
 	}
 }
 

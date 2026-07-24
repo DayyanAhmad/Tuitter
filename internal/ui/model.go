@@ -98,6 +98,8 @@ type Model struct {
 	media          map[string]activeMedia
 	replies        []domain.Post
 	repliesLoading bool
+	repliesReady   bool
+	repliesErr     error
 	repliesGen     uint64
 }
 
@@ -153,6 +155,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.media = nil
 		m.replies = nil
 		m.repliesLoading = false
+		m.repliesReady = false
+		m.repliesErr = nil
 		m.repliesGen++
 		m.loadErr = nil
 		return m.reloadMediaFresh()
@@ -202,11 +206,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.repliesLoading = false
 		if loaded.err != nil {
-			// Task 02 covers empty/error UI; keep replies empty on failure for now.
 			m.replies = nil
+			m.repliesErr = loaded.err
+			m.repliesReady = true
 			return m, nil
 		}
+		m.repliesErr = nil
 		m.replies = loaded.posts
+		m.repliesReady = true
 		return m, nil
 	}
 
@@ -241,6 +248,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.media = nil
 			m.replies = nil
 			m.repliesLoading = m.repliesLoader != nil
+			m.repliesReady = false
+			m.repliesErr = nil
 			m.repliesGen++
 			gen := m.repliesGen
 			postID := m.posts[m.focus].ID
@@ -255,6 +264,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.media = nil
 			m.replies = nil
 			m.repliesLoading = false
+			m.repliesReady = false
+			m.repliesErr = nil
 			m.repliesGen++
 			return m.reloadMediaFresh()
 		}
@@ -423,8 +434,14 @@ func (m Model) repliesSection() string {
 	if m.repliesLoading {
 		return metaStyle.Render("  Loading replies…")
 	}
-	if len(m.replies) == 0 {
+	if m.repliesErr != nil {
+		return errorStyle.Render("  Could not load replies: " + m.repliesErr.Error())
+	}
+	if !m.repliesReady {
 		return ""
+	}
+	if len(m.replies) == 0 {
+		return metaStyle.Render("  No replies")
 	}
 	var b strings.Builder
 	for i, reply := range m.replies {
@@ -601,6 +618,8 @@ func (m Model) expireSession() Model {
 	m.media = nil
 	m.replies = nil
 	m.repliesLoading = false
+	m.repliesReady = false
+	m.repliesErr = nil
 	m.repliesGen++
 	m.loadErr = nil
 	m.likeErr = nil
