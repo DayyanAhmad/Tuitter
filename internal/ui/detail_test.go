@@ -130,14 +130,31 @@ func TestEnterShowsPostThenLoadingThenReplies(t *testing.T) {
 	if model.mode != modeDetail {
 		t.Fatalf("mode = %v, want detail", model.mode)
 	}
+	// Seed ready Media placeholders: Enter clears media when fetcher is nil,
+	// but Post + Media must still be assertable before replies arrive.
+	model.media = map[string]activeMedia{
+		"focal": {postID: "focal", ready: true, placeholders: "MEDIA"},
+	}
 	view := model.View()
 	if !strings.Contains(view, "original post body") {
 		t.Fatalf("Detail should show original Post immediately:\n%s", view)
 	}
+	if !strings.Contains(view, "MEDIA") {
+		t.Fatalf("Detail should show ready Media placeholders immediately:\n%s", view)
+	}
+	bodyPos := strings.Index(view, "original post body")
+	mediaPos := strings.Index(view, "MEDIA")
+	engagementPos := strings.Index(view, "Like 10")
+	if bodyPos < 0 || mediaPos < 0 || engagementPos < 0 {
+		t.Fatalf("missing Post layout pieces before replies:\n%s", view)
+	}
+	if !(bodyPos < mediaPos && mediaPos < engagementPos) {
+		t.Fatalf("want body → Media → engagement before replies arrive:\n%s", view)
+	}
 	if !strings.Contains(view, "Loading replies") {
 		t.Fatalf("Detail should show replies loading state:\n%s", view)
 	}
-	if strings.Contains(view, "first reply body") {
+	if strings.Contains(view, "first reply body") || strings.Contains(view, "second reply body") {
 		t.Fatalf("replies must not appear before async load finishes:\n%s", view)
 	}
 	if cmd == nil {
@@ -159,22 +176,27 @@ func TestEnterShowsPostThenLoadingThenReplies(t *testing.T) {
 		t.Fatalf("original Post must remain:\n%s", view)
 	}
 	focalPos := strings.Index(view, "original post body")
-	engagementPos := strings.Index(view, "Like 10")
-	replyPos := strings.Index(view, "first reply body")
-	if focalPos < 0 || engagementPos < 0 || replyPos < 0 {
+	mediaPos = strings.Index(view, "MEDIA")
+	engagementPos = strings.Index(view, "Like 10")
+	replyAPos := strings.Index(view, "first reply body")
+	replyBPos := strings.Index(view, "second reply body")
+	if focalPos < 0 || mediaPos < 0 || engagementPos < 0 || replyAPos < 0 || replyBPos < 0 {
 		t.Fatalf("missing layout pieces:\n%s", view)
 	}
-	if !(focalPos < engagementPos && engagementPos < replyPos) {
-		t.Fatalf("want header/body → engagement → replies order:\n%s", view)
+	if !(focalPos < mediaPos && mediaPos < engagementPos && engagementPos < replyAPos) {
+		t.Fatalf("want body → Media → engagement → replies order:\n%s", view)
+	}
+	if !(replyAPos < replyBPos) {
+		t.Fatalf("want reply A before reply B:\n%s", view)
 	}
 	if !strings.Contains(view, "Reply Author") || !strings.Contains(view, "@reply") {
 		t.Fatalf("reply chrome missing author:\n%s", view)
 	}
+	if !strings.Contains(view, "2m") {
+		t.Fatalf("reply RelativeTime missing:\n%s", view)
+	}
 	if !strings.Contains(view, "Like 3") || !strings.Contains(view, "Reply 1") {
 		t.Fatalf("reply engagement missing:\n%s", view)
-	}
-	if !strings.Contains(view, "second reply body") {
-		t.Fatalf("second reply missing:\n%s", view)
 	}
 	// Reply Media must stay text-only (no Kitty placeholder path for replies).
 	if strings.Contains(view, "U+") || strings.Contains(view, "\x1b_G") {
