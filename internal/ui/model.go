@@ -198,11 +198,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	if loaded, ok := msg.(repliesLoadedMsg); ok {
-		if loaded.gen != m.repliesGen {
-			return m, nil
-		}
+		// Auth expiry hard-stops even if the user left Detail (gen bumped via Esc /
+		// re-Enter) before the fetch returned — same as Timeline/Like.
 		if errors.Is(loaded.err, xclient.ErrSessionExpired) {
 			return m.expireSession(), tea.Quit
+		}
+		if loaded.gen != m.repliesGen {
+			return m, nil
 		}
 		m.repliesLoading = false
 		if loaded.err != nil {

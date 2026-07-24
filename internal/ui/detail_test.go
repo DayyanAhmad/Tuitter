@@ -290,6 +290,43 @@ func TestDetailRepliesSessionExpiryHardStopsReader(t *testing.T) {
 	}
 }
 
+func TestDetailStaleSessionExpiryAfterEscHardStopsReader(t *testing.T) {
+	replies := &fakeRepliesLoader{err: xclient.ErrSessionExpired}
+	model := NewLiveModel([]domain.Post{{
+		ID: "focal", Text: "original",
+	}}, nil, fakeLikeToggler{}).WithRepliesLoader(replies)
+	model.fetcher = nil
+
+	updated, cmd := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = updated.(Model)
+	staleExpiry := execCmd(cmd)
+
+	updated, _ = model.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	model = updated.(Model)
+	if model.SessionExpired() {
+		t.Fatal("Esc alone must not expire Session")
+	}
+
+	updated, quit := model.Update(staleExpiry)
+	model = updated.(Model)
+
+	if !model.SessionExpired() {
+		t.Fatal("SessionExpired() = false, want true after stale replies auth failure")
+	}
+	if len(model.posts) != 0 {
+		t.Fatalf("posts after Session expiry = %#v, want none", model.posts)
+	}
+	if !strings.Contains(model.View(), "re-import") {
+		t.Fatalf("View() = %q, want re-import guidance", model.View())
+	}
+	if quit == nil {
+		t.Fatal("stale Session expiry must quit the Reader")
+	}
+	if _, ok := quit().(tea.QuitMsg); !ok {
+		t.Fatalf("quit command message = %T, want tea.QuitMsg", quit())
+	}
+}
+
 func TestDetailIgnoresStaleRepliesAfterEscAndReEnter(t *testing.T) {
 	replies := &fakeRepliesLoader{posts: []domain.Post{
 		{ID: "a1", Text: "reply for post A"},
