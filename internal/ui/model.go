@@ -547,14 +547,23 @@ func (m Model) postView(post domain.Post, focused bool) string {
 	}
 
 	view := header + "\n" + m.postBody(post.Text)
-	if line := m.mediaLine(post.ID, focused); line != "" {
-		if m.mode == modeTimeline {
-			if hint := mediaExtraHint(post.MediaURLs); hint != "" {
-				cols, _ := m.mediaCells()
-				line = overlayThumbHint(line, hint, cols)
-			}
+	if hasMedia {
+		var block string
+		if m.mode == modeTimeline && !m.timelineWide() {
+			thumbCols, thumbRows := m.timelineThumbCells()
+			block = m.stackedTimelineMediaBlock(post.ID, thumbCols, thumbRows)
+		} else if line := m.mediaLine(post.ID, focused); line != "" {
+			block = line
 		}
-		view += "\n" + indentLines("  ", line)
+		if block != "" {
+			if m.mode == modeTimeline {
+				if hint := mediaExtraHint(post.MediaURLs); hint != "" {
+					cols, _ := m.mediaCells()
+					block = overlayThumbHint(block, hint, cols)
+				}
+			}
+			view += "\n" + indentLines("  ", block)
+		}
 	}
 	view += "\n  " + engagement
 	return view

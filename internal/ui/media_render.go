@@ -399,7 +399,11 @@ func (m Model) timelineMediaCard(thumbBlock, text string, thumbCols, thumbRows i
 		if fullW <= 0 {
 			fullW = 80
 		}
-		underRendered := textStyle.Width(fullW).Render(overflow)
+		underW := fullW - 2
+		if underW < 1 {
+			underW = 1
+		}
+		underRendered := textStyle.Width(underW).Render(overflow)
 		underLines = strings.Split(underRendered, "\n")
 	}
 
@@ -422,6 +426,26 @@ func (m Model) timelineMediaCardLineCount(text string, thumbCols, thumbRows int)
 	if fullW <= 0 {
 		fullW = 80
 	}
-	underRendered := textStyle.Width(fullW).Render(overflow)
+	underW := fullW - 2
+	if underW < 1 {
+		underW = 1
+	}
+	underRendered := textStyle.Width(underW).Render(overflow)
 	return thumbRows + lipgloss.Height(underRendered)
+}
+
+// stackedTimelineMediaBlock is the narrow Timeline fallback: body above, thumb below.
+// Loading and failed states reserve the same ~24×8 box as the wide side-by-side path.
+func (m Model) stackedTimelineMediaBlock(postID string, cols, rows int) string {
+	am, ok := m.media[postID]
+	if ok && am.ready && am.placeholders != "" {
+		return am.placeholders
+	}
+	if ok && am.err != nil {
+		return m.mediaThumbBlock(postID, cols, rows)
+	}
+	if m.visibleMediaLoading(postID) {
+		return m.mediaThumbBlock(postID, cols, rows)
+	}
+	return ""
 }

@@ -1,10 +1,12 @@
 package ui
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/local/xeeting/internal/domain"
 )
 
@@ -437,6 +439,97 @@ func TestNarrowTimelineLoadingMediaReservesHeight(t *testing.T) {
 	loadAt := strings.Index(view, loadingImageLabel)
 	if textAt < 0 || loadAt < 0 || textAt >= loadAt {
 		t.Fatalf("stacked loading should show body before media reserve:\n%s", view)
+	}
+	lines := strings.Split(view, "\n")
+	engIdx := -1
+	loadIdx := -1
+	for i, line := range lines {
+		if strings.Contains(line, loadingImageLabel) {
+			loadIdx = i
+		}
+		if strings.Contains(line, "Like") {
+			engIdx = i
+		}
+	}
+	if loadIdx < 0 || engIdx < 0 {
+		t.Fatalf("missing loading or engagement:\n%s", view)
+	}
+	mediaRows := engIdx - loadIdx
+	if mediaRows < 8 {
+		t.Fatalf("narrow loading should reserve thumb box (>=8 rows), got %d:\n%s", mediaRows, view)
+	}
+}
+
+func TestNarrowTimelineFailedMediaReservesThumbBox(t *testing.T) {
+	model := NewModel([]domain.Post{{
+		ID: "1", DisplayName: "A", Handle: "@a", Text: "hi",
+		MediaURLs: []string{"https://example.com/1.jpg"},
+	}})
+	model.width = 59
+	model.height = 40
+	model.focus = 0
+	model.fetcher = stubFetcher{png: mustSpikePNG(t)}
+	model.media = map[string]activeMedia{
+		"1": {postID: "1", err: errors.New("fetch failed")},
+	}
+	view := model.postView(model.posts[0], true)
+	if !strings.Contains(view, "[image failed]") {
+		t.Fatalf("narrow failed should show failure label:\n%s", view)
+	}
+	lines := strings.Split(view, "\n")
+	failIdx := -1
+	engIdx := -1
+	for i, line := range lines {
+		if strings.Contains(line, "[image failed]") {
+			failIdx = i
+		}
+		if strings.Contains(line, "Like") {
+			engIdx = i
+		}
+	}
+	if failIdx < 0 || engIdx < 0 {
+		t.Fatalf("missing failure label or engagement:\n%s", view)
+	}
+	mediaRows := engIdx - failIdx
+	if mediaRows < 8 {
+		t.Fatalf("narrow failed should reserve thumb box (>=8 rows), got %d:\n%s", mediaRows, view)
+	}
+}
+
+func TestWideTimelineWrapUnderRespectsIndent(t *testing.T) {
+	long := strings.Repeat("underwrap ", 120)
+	model := NewModel([]domain.Post{{
+		ID: "1", DisplayName: "A", Handle: "@a", Text: long,
+		MediaURLs: []string{"https://example.com/1.jpg"},
+		LikeCount: 2, ReplyCount: 1,
+	}})
+	model.width = 80
+	model.media = map[string]activeMedia{
+		"1": {postID: "1", ready: true, placeholders: "MEDIA"},
+	}
+	view := model.postView(model.posts[0], true)
+	lines := strings.Split(view, "\n")
+
+	engIdx := -1
+	for i, line := range lines {
+		if strings.Contains(line, "Like 2") {
+			engIdx = i
+			break
+		}
+	}
+	if engIdx < 0 {
+		t.Fatalf("missing engagement:\n%s", view)
+	}
+
+	gutter := 2 + timelineThumbMaxCols + 1
+	for _, line := range lines[1:engIdx] {
+		if strings.Contains(line, "underwrap") {
+			if idx := strings.Index(line, "underwrap"); idx < gutter {
+				if lipgloss.Width(line) > model.width {
+					t.Fatalf("wrap-under line exceeds terminal width (%d): %q (width %d)", model.width, line, lipgloss.Width(line))
+				}
+			}
+		}
 	}
 }
 
