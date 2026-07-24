@@ -326,6 +326,44 @@ func padCellWidth(s string, width int) string {
 	return s + strings.Repeat(" ", width-w)
 }
 
+func mediaExtraHint(urls []string) string {
+	n := len(urls)
+	if n <= 1 {
+		return ""
+	}
+	return fmt.Sprintf("+%d", n-1)
+}
+
+func overlayThumbHint(thumbBlock, hint string, cols int) string {
+	if hint == "" {
+		return thumbBlock
+	}
+	styled := metaStyle.Render(hint)
+	lines := strings.Split(thumbBlock, "\n")
+	if len(lines) == 0 {
+		return thumbBlock
+	}
+	last := len(lines) - 1
+	hintW := lipgloss.Width(styled)
+	if hintW >= cols {
+		lines[last] = styled
+		return strings.Join(lines, "\n")
+	}
+	existing := lines[last]
+	existingW := lipgloss.Width(existing)
+	if existingW+hintW <= cols {
+		lines[last] = existing + strings.Repeat(" ", cols-existingW-hintW) + styled
+	} else {
+		plain := lipgloss.NewStyle().Render(existing)
+		if lipgloss.Width(plain)+hintW <= cols {
+			lines[last] = padCellWidth(plain, cols-hintW) + styled
+		} else {
+			lines[last] = padCellWidth("", cols-hintW) + styled
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
 func joinSideBySide(thumbBlock, bodyBlock string, thumbCols int) string {
 	thumbLines := strings.Split(thumbBlock, "\n")
 	bodyLines := strings.Split(bodyBlock, "\n")

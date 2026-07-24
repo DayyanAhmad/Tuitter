@@ -243,6 +243,58 @@ func TestVisibleRangeBudgetsWrapUnderLines(t *testing.T) {
 	}
 }
 
+func TestWideTimelineSingleImageNoExtraHint(t *testing.T) {
+	model := NewModel([]domain.Post{{
+		ID: "1", DisplayName: "A", Handle: "@a", Text: "solo",
+		MediaURLs: []string{"https://example.com/1.jpg"},
+	}})
+	model.width = 80
+	model.media = map[string]activeMedia{
+		"1": {postID: "1", ready: true, placeholders: "MEDIA"},
+	}
+	view := model.postView(model.posts[0], true)
+	if strings.Contains(view, "+") {
+		t.Fatalf("single-image Post must not show +N hint:\n%s", view)
+	}
+}
+
+func TestWideTimelineMultiImageShowsExtraHint(t *testing.T) {
+	model := NewModel([]domain.Post{{
+		ID: "1", DisplayName: "A", Handle: "@a", Text: "album",
+		MediaURLs: []string{
+			"https://example.com/1.jpg",
+			"https://example.com/2.jpg",
+			"https://example.com/3.jpg",
+		},
+	}})
+	model.width = 80
+	model.media = map[string]activeMedia{
+		"1": {postID: "1", ready: true, placeholders: "MEDIA"},
+	}
+	view := model.postView(model.posts[0], true)
+	if !strings.Contains(view, "+2") {
+		t.Fatalf("3-image Post should show +2 hint:\n%s", view)
+	}
+}
+
+func TestDetailMultiImageNoExtraHint(t *testing.T) {
+	model := NewModel([]domain.Post{{
+		ID: "1", DisplayName: "A", Handle: "@a", Text: "album",
+		MediaURLs: []string{
+			"https://a/1.jpg", "https://a/2.jpg", "https://a/3.jpg",
+		},
+	}})
+	model.width = 80
+	model.mode = modeDetail
+	model.media = map[string]activeMedia{
+		"1": {postID: "1", ready: true, placeholders: "MEDIA"},
+	}
+	view := model.postView(model.posts[0], true)
+	if strings.Contains(view, "+2") {
+		t.Fatalf("Detail should not show Timeline +N hint:\n%s", view)
+	}
+}
+
 func TestDetailMediaPostStaysStacked(t *testing.T) {
 	model := NewModel([]domain.Post{{
 		ID: "1", DisplayName: "A", Handle: "@a", Text: "hello",
