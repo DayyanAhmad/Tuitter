@@ -213,32 +213,51 @@ func TestTimelineMultipleBodyLinksHaveOSC8(t *testing.T) {
 }
 
 func TestWrappedBodyKeepsOSC8SequencesIntact(t *testing.T) {
-	// Narrow width forces wrap; contiguous OSC open/close must survive Width.Render.
+	// Long display_url + narrow width force mid-label wrap so OSC open and close
+	// land on different lines; contiguous open/close bytes must still survive.
+	const (
+		display = "example.com/a/very/long/display/label/that/must/wrap"
+		target  = "https://example.com/a/very/long/display/label/that/must/wrap"
+	)
 	model := NewModel([]domain.Post{{
 		ID:          "1",
 		DisplayName: "Wrap",
 		Handle:      "@wrap",
-		Text:        "Prefix text then https://t.co/wrap99 and trailing words for wrap",
+		Text:        "Go https://t.co/wrap99 end",
 		Links: []domain.BodyLink{{
-			URL: "https://t.co/wrap99", Display: "example.com/path/to/docs",
-			Target: "https://example.com/path/to/docs",
-			Start:  17, End: 36,
+			URL: "https://t.co/wrap99", Display: display,
+			Target: target,
+			Start:  3, End: 22,
 		}},
 	}})
-	model.width = 28
+	model.width = 20
 	model.height = 24
 
 	view := model.postView(model.posts[0], false)
-	open := osc8Open("https://example.com/path/to/docs")
+	open := osc8Open(target)
+	closeSeq := osc8Close()
 	if !strings.Contains(view, open) {
 		t.Fatalf("wrapped View corrupted OSC 8 open:\n%q", view)
 	}
-	if !strings.Contains(view, osc8Close()) {
+	if !strings.Contains(view, closeSeq) {
 		t.Fatalf("wrapped View missing OSC 8 close:\n%q", view)
 	}
-	plain := ansi.Strip(view)
-	if !strings.Contains(plain, "example.com/path/to/docs") {
-		t.Fatalf("wrapped View missing display label:\n%s", plain)
+
+	openIdx := strings.Index(view, open)
+	closeIdx := strings.Index(view[openIdx+len(open):], closeSeq)
+	if closeIdx < 0 {
+		t.Fatalf("wrapped View missing OSC 8 close after open:\n%q", view)
+	}
+	closeAbs := openIdx + len(open) + closeIdx
+	between := view[openIdx+len(open) : closeAbs]
+	if !strings.Contains(between, "\n") {
+		t.Fatalf("expected mid-label wrap (open/close on different lines); span had no newline:\n%q", between)
+	}
+	// Width.Render inserts newlines + left padding across the label; strip those
+	// so the display text is recoverable from the OSC span alone.
+	plainLabel := strings.Join(strings.Fields(ansi.Strip(between)), "")
+	if plainLabel != display {
+		t.Fatalf("ansi.Strip of OSC span want %q, got %q\nview:\n%q", display, plainLabel, view)
 	}
 }
 
