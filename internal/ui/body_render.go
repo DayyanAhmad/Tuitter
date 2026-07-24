@@ -9,8 +9,18 @@ import (
 	"github.com/local/xeeting/internal/domain"
 )
 
+// osc8 wraps visible text in an OSC 8 hyperlink (ST-terminated) to target URL.
+// Isolated so wrap/layout tests can assert sequences without Kitty APC confusion.
+func osc8(target, visible string) string {
+	if target == "" {
+		return visible
+	}
+	return "\x1b]8;;" + target + "\x1b\\" + visible + "\x1b]8;;\x1b\\"
+}
+
 // applyBodyLinks substitutes display labels for entity URL spans, styles them as
-// links, and omits media-tail URLs when Media is shown. Plain segments use bodyStyle.
+// links, wraps them in OSC 8 to the expanded target, and omits media-tail URLs
+// when Media is shown. Plain segments use bodyStyle.
 func applyBodyLinks(post domain.Post, bodyStyle, link lipgloss.Style) string {
 	if len(post.Links) == 0 {
 		return bodyStyle.Render(post.Text)
@@ -38,7 +48,7 @@ func applyBodyLinks(post domain.Post, bodyStyle, link lipgloss.Style) string {
 			b.WriteString(bodyStyle.Render(string(utf16.Decode(units[pos:plainEnd]))))
 		}
 		if !omit {
-			b.WriteString(link.Render(linkLabel(linkEnt)))
+			b.WriteString(osc8(linkEnt.Target, link.Render(linkLabel(linkEnt))))
 		}
 		pos = linkEnt.End
 	}
