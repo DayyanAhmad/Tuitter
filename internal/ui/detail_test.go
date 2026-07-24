@@ -771,6 +771,69 @@ func TestDetailHelpListsLoadMore(t *testing.T) {
 	}
 }
 
+func TestDetailReplyPhotoMarkerNoKitty(t *testing.T) {
+	replies := &fakeRepliesLoader{posts: []domain.Post{
+		{
+			ID: "r1", DisplayName: "TextOnly", Handle: "@text",
+			RelativeTime: "3m", Text: "no media reply",
+		},
+		{
+			ID: "r2", DisplayName: "OneShot", Handle: "@one",
+			RelativeTime: "2m", Text: "single photo reply",
+			MediaURLs: []string{"https://example.com/a.jpg"},
+		},
+		{
+			ID: "r3", DisplayName: "Album", Handle: "@album",
+			RelativeTime: "1m", Text: "multi photo reply",
+			MediaURLs: []string{
+				"https://example.com/1.jpg",
+				"https://example.com/2.jpg",
+				"https://example.com/3.jpg",
+			},
+		},
+	}}
+	model := NewLiveModel([]domain.Post{{
+		ID: "focal", DisplayName: "Focal", Handle: "@focal",
+		Text: "original", MediaURLs: []string{"https://example.com/focal.jpg"},
+	}}, nil, fakeLikeToggler{}).WithRepliesLoader(replies)
+	model.fetcher = nil
+
+	updated, cmd := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = updated.(Model)
+	if cmd == nil {
+		t.Fatal("expected replies load command on Enter")
+	}
+	updated, _ = model.Update(execCmd(cmd))
+	model = updated.(Model)
+	view := model.View()
+
+	if !strings.Contains(view, "1 photo") {
+		t.Fatalf("reply with one MediaURL should show photo marker:\n%s", view)
+	}
+	if !strings.Contains(view, "3 photos") {
+		t.Fatalf("reply with three MediaURLs should show count marker:\n%s", view)
+	}
+	textOnlyPos := strings.Index(view, "no media reply")
+	onePos := strings.Index(view, "single photo reply")
+	multiPos := strings.Index(view, "multi photo reply")
+	marker1 := strings.Index(view, "1 photo")
+	marker3 := strings.Index(view, "3 photos")
+	if textOnlyPos < 0 || onePos < 0 || multiPos < 0 || marker1 < 0 || marker3 < 0 {
+		t.Fatalf("missing reply layout pieces:\n%s", view)
+	}
+	if !(textOnlyPos < onePos && onePos < marker1 && marker1 < multiPos && multiPos < marker3) {
+		t.Fatalf("want text-only reply before single marker before multi marker:\n%s", view)
+	}
+	// Text-only reply must not get a photo marker between its body and the next reply.
+	between := view[textOnlyPos:onePos]
+	if strings.Contains(between, "photo") {
+		t.Fatalf("text-only reply must not show photo marker:\n%s", between)
+	}
+	if strings.Contains(view, "U+") || strings.Contains(view, "\x1b_G") {
+		t.Fatalf("reply rows must not render Kitty Media:\n%s", view)
+	}
+}
+
 // execCmd runs a Cmd, expanding BatchMsg until a concrete Msg is returned.
 func execCmd(cmd tea.Cmd) tea.Msg {
 	if cmd == nil {

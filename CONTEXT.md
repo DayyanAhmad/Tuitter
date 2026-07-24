@@ -33,8 +33,8 @@ The single Post currently selected in the Timeline for keyboard actions (e.g. Li
 _Avoid_: Cursor, selection (ok informally), active tweet
 
 **Detail**:
-A single-Post view entered from the Timeline. Shows that Post’s Media carousel (cycle images). Replies are deferred.
-_Avoid_: Thread (implies replies), modal, expand
+A single-Post view entered from the Timeline. Shows that Post’s Media carousel (cycle images) and a flat list of replies underneath (text-only; photo-count marker when a reply has Media).
+_Avoid_: Thread (as the domain noun), modal, expand
 
 **Media**:
 An image attached to a Post. Crisp inline Media uses Kitty unicode placeholders in the Reader grid for every visible Timeline Post that has a photo (first image); Detail can cycle that Post’s images.

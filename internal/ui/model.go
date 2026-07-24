@@ -590,7 +590,25 @@ func (m Model) replyRowView(post domain.Post) string {
 		likeLabel = "Liked"
 	}
 	engagement := metaStyle.Render(fmt.Sprintf("%s %d · Reply %d", likeLabel, post.LikeCount, post.ReplyCount))
-	return header + "\n" + m.postBody(post.Text) + "\n  " + engagement
+	view := header + "\n" + m.postBody(post.Text)
+	if marker := replyPhotoMarker(post.MediaURLs); marker != "" {
+		view += "\n  " + metaStyle.Render(marker)
+	}
+	view += "\n  " + engagement
+	return view
+}
+
+// replyPhotoMarker is a compact text-only hint when a reply has Media.
+// Detail never renders Kitty placeholders for reply rows.
+func replyPhotoMarker(urls []string) string {
+	n := len(urls)
+	if n == 0 {
+		return ""
+	}
+	if n == 1 {
+		return "1 photo"
+	}
+	return fmt.Sprintf("%d photos", n)
 }
 
 // visibleRange returns the inclusive-exclusive Post slice for the current page.
