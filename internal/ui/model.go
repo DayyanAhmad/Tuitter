@@ -61,9 +61,10 @@ type LikeToggler interface {
 	ToggleLike(context.Context, string, bool) error
 }
 
-// RepliesLoader loads the first page of replies for a Post under Detail.
+// RepliesLoader loads a page of replies for a Post under Detail.
+// Pass an empty cursor for the first page; a non-empty cursor requests the next page.
 type RepliesLoader interface {
-	LoadReplies(context.Context, string) ([]domain.Post, error)
+	LoadReplies(ctx context.Context, postID, cursor string) (posts []domain.Post, nextCursor string, err error)
 }
 
 type viewMode int
@@ -100,6 +101,7 @@ type Model struct {
 	repliesLoading bool
 	repliesReady   bool
 	repliesErr     error
+	repliesCursor  string // opaque next-page token; empty means end of list
 	repliesGen     uint64
 	detailScroll   int // line offset into Detail content (Post + replies)
 }
@@ -159,6 +161,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.repliesLoading = false
 		m.repliesReady = false
 		m.repliesErr = nil
+		m.repliesCursor = ""
 		m.repliesGen++
 		m.loadErr = nil
 		return m.reloadMediaFresh()
@@ -210,13 +213,20 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.repliesLoading = false
 		if loaded.err != nil {
-			m.replies = nil
+			if !loaded.append {
+				m.replies = nil
+			}
 			m.repliesErr = loaded.err
 			m.repliesReady = true
 			return m, nil
 		}
 		m.repliesErr = nil
-		m.replies = loaded.posts
+		if loaded.append {
+			m.replies = append(m.replies, loaded.posts...)
+		} else {
+			m.replies = loaded.posts
+		}
+		m.repliesCursor = loaded.nextCursor
 		m.repliesReady = true
 		return m, nil
 	}
@@ -255,12 +265,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.repliesLoading = m.repliesLoader != nil
 			m.repliesReady = false
 			m.repliesErr = nil
+			m.repliesCursor = ""
 			m.repliesGen++
 			gen := m.repliesGen
 			postID := m.posts[m.focus].ID
 			var mediaCmd tea.Cmd
 			m, mediaCmd = m.reloadMediaFresh()
-			return m, tea.Batch(mediaCmd, m.loadReplies(postID, gen))
+			return m, tea.Batch(mediaCmd, m.loadReplies(postID, "", gen, false))
 		}
 	case "esc":
 		if m.mode == modeDetail {
@@ -272,8 +283,18 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.repliesLoading = false
 			m.repliesReady = false
 			m.repliesErr = nil
+			m.repliesCursor = ""
 			m.repliesGen++
 			return m.reloadMediaFresh()
+		}
+	case "m":
+		if m.mode == modeDetail && m.repliesCursor != "" && !m.repliesLoading && m.repliesLoader != nil {
+			m.repliesLoading = true
+			m.repliesErr = nil
+			gen := m.repliesGen
+			postID := m.posts[m.focus].ID
+			cursor := m.repliesCursor
+			return m, m.loadReplies(postID, cursor, gen, true)
 		}
 	case "n":
 		if m.mode == modeDetail {
@@ -448,7 +469,11 @@ func (m Model) footerText() string {
 				media = fmt.Sprintf("%d/%d", m.mediaIndex+1, n)
 			}
 		}
-		return fmt.Sprintf("%s  ·  j/k scroll  ·  n/p media  ·  l like  ·  o open  ·  y copy  ·  esc back  ·  ? help  ·  q quit", media)
+		more := ""
+		if m.repliesCursor != "" {
+			more = "  ·  m more"
+		}
+		return fmt.Sprintf("%s  ·  j/k scroll%s  ·  n/p media  ·  l like  ·  o open  ·  y copy  ·  esc back  ·  ? help  ·  q quit", media, more)
 	}
 	if len(m.posts) > 0 {
 		return fmt.Sprintf("%d/%d  ·  enter detail  ·  l like  ·  o open  ·  y copy  ·  r refresh  ·  ? help  ·  q quit", m.focus+1, len(m.posts))
@@ -458,7 +483,7 @@ func (m Model) footerText() string {
 
 func (m Model) helpText() string {
 	if m.mode == modeDetail {
-		return "detail keys\n\nj / ↓  scroll down\nk / ↑  scroll up\nn / p  next/previous Media\nl      like/unlike Post\no      open Post URL\ny      copy Post URL\nesc    back to Timeline\n?      close help\nq      quit"
+		return "detail keys\n\nj / ↓  scroll down\nk / ↑  scroll up\nm      load more replies\nn / p  next/previous Media\nl      like/unlike Post\no      open Post URL\ny      copy Post URL\nesc    back to Timeline\n?      close help\nq      quit"
 	}
 	return "reader keys\n\nj / ↓  next Post\nk / ↑  previous Post\nenter  open Detail\nl      like/unlike Focused Post\no      open Focused Post URL\ny      copy Focused Post URL\nr      refresh Timeline\n?      close help\nq      quit"
 }
@@ -521,13 +546,13 @@ func (m *Model) clampDetailScroll() {
 }
 
 func (m Model) repliesSection() string {
-	if m.repliesLoading {
+	if m.repliesLoading && len(m.replies) == 0 {
 		return metaStyle.Render("  Loading replies…")
 	}
-	if m.repliesErr != nil {
+	if m.repliesErr != nil && len(m.replies) == 0 {
 		return errorStyle.Render("  Could not load replies: " + m.repliesErr.Error())
 	}
-	if !m.repliesReady {
+	if !m.repliesReady && len(m.replies) == 0 {
 		return ""
 	}
 	if len(m.replies) == 0 {
@@ -539,6 +564,17 @@ func (m Model) repliesSection() string {
 			b.WriteString("\n\n")
 		}
 		b.WriteString(m.replyRowView(reply))
+	}
+	if m.repliesLoading {
+		b.WriteString("\n\n")
+		b.WriteString(metaStyle.Render("  Loading more replies…"))
+	} else if m.repliesCursor != "" {
+		b.WriteString("\n\n")
+		b.WriteString(metaStyle.Render("  More replies · press m"))
+	}
+	if m.repliesErr != nil {
+		b.WriteString("\n\n")
+		b.WriteString(errorStyle.Render("  Could not load replies: " + m.repliesErr.Error()))
 	}
 	return b.String()
 }
@@ -635,9 +671,11 @@ type timelineLoadedMsg struct {
 }
 
 type repliesLoadedMsg struct {
-	posts []domain.Post
-	err   error
-	gen   uint64
+	posts      []domain.Post
+	nextCursor string
+	err        error
+	gen        uint64
+	append     bool
 }
 
 type likeToggledMsg struct {
@@ -660,14 +698,14 @@ func (m Model) loadTimeline() tea.Cmd {
 	}
 }
 
-func (m Model) loadReplies(postID string, gen uint64) tea.Cmd {
+func (m Model) loadReplies(postID, cursor string, gen uint64, appendPage bool) tea.Cmd {
 	if m.repliesLoader == nil {
 		return nil
 	}
 	loader := m.repliesLoader
 	return func() tea.Msg {
-		posts, err := loader.LoadReplies(context.Background(), postID)
-		return repliesLoadedMsg{posts: posts, err: err, gen: gen}
+		posts, nextCursor, err := loader.LoadReplies(context.Background(), postID, cursor)
+		return repliesLoadedMsg{posts: posts, nextCursor: nextCursor, err: err, gen: gen, append: appendPage}
 	}
 }
 
@@ -711,6 +749,7 @@ func (m Model) expireSession() Model {
 	m.repliesLoading = false
 	m.repliesReady = false
 	m.repliesErr = nil
+	m.repliesCursor = ""
 	m.repliesGen++
 	m.loadErr = nil
 	m.likeErr = nil

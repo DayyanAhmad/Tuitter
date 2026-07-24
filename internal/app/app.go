@@ -138,10 +138,10 @@ func (l timelineLoader) ToggleLike(ctx context.Context, postID string, liked boo
 	return l.client.ToggleLike(ctx, l.session, postID, liked)
 }
 
-func (l timelineLoader) LoadReplies(ctx context.Context, postID string) ([]domain.Post, error) {
-	page, err := l.client.LoadTweetReplies(ctx, l.session, postID, "")
+func (l timelineLoader) LoadReplies(ctx context.Context, postID, cursor string) ([]domain.Post, string, error) {
+	page, err := l.client.LoadTweetReplies(ctx, l.session, postID, cursor)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	return page.Posts, nil
+	return page.Posts, page.NextCursor, nil
 }

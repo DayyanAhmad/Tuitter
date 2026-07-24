@@ -634,6 +634,143 @@ func TestDetailIgnoresStaleRepliesAfterEscAndReEnter(t *testing.T) {
 	}
 }
 
+func TestDetailShowsLoadMoreHintWhenCursorExists(t *testing.T) {
+	replies := &fakeRepliesLoader{
+		posts:      []domain.Post{{ID: "r1", Text: "page-one reply"}},
+		nextCursor: "cursor-2",
+	}
+	model := NewLiveModel([]domain.Post{{
+		ID: "focal", Text: "original",
+	}}, nil, fakeLikeToggler{}).WithRepliesLoader(replies)
+	model.fetcher = nil
+
+	updated, cmd := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = updated.(Model)
+	updated, _ = model.Update(execCmd(cmd))
+	model = updated.(Model)
+
+	view := model.View()
+	if !strings.Contains(view, "page-one reply") {
+		t.Fatalf("want first-page reply:\n%s", view)
+	}
+	if !strings.Contains(strings.ToLower(view), "more") || !strings.Contains(view, "m") {
+		t.Fatalf("want load-more hint when cursor exists:\n%s", view)
+	}
+	footer := model.footerText()
+	if !strings.Contains(footer, "m") {
+		t.Fatalf("Detail footer should mention m when more replies exist:\n%s", footer)
+	}
+}
+
+func TestDetailMAppendsNextRepliesPage(t *testing.T) {
+	replies := &fakeRepliesLoader{
+		pages: map[string]fakeRepliesPage{
+			"": {
+				posts:      []domain.Post{{ID: "r1", Text: "reply-page-1"}},
+				nextCursor: "cursor-2",
+			},
+			"cursor-2": {
+				posts:      []domain.Post{{ID: "r2", Text: "reply-page-2"}},
+				nextCursor: "",
+			},
+		},
+	}
+	model := NewLiveModel([]domain.Post{{
+		ID: "focal", Text: "original",
+	}}, nil, fakeLikeToggler{}).WithRepliesLoader(replies)
+	model.fetcher = nil
+
+	updated, cmd := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = updated.(Model)
+	updated, _ = model.Update(execCmd(cmd))
+	model = updated.(Model)
+	if replies.calledCursor != "" {
+		t.Fatalf("first page cursor = %q, want empty", replies.calledCursor)
+	}
+	view := model.View()
+	if !strings.Contains(view, "reply-page-1") {
+		t.Fatalf("want page 1:\n%s", view)
+	}
+	if strings.Contains(view, "reply-page-2") {
+		t.Fatalf("page 2 must not appear before m:\n%s", view)
+	}
+
+	updated, moreCmd := model.Update(key("m"))
+	model = updated.(Model)
+	if moreCmd == nil {
+		t.Fatal("expected load-more command on m")
+	}
+	// Existing replies stay visible while more load (no full-section wipe).
+	if !strings.Contains(model.View(), "reply-page-1") {
+		t.Fatalf("page 1 must remain while loading more:\n%s", model.View())
+	}
+
+	updated, _ = model.Update(execCmd(moreCmd))
+	model = updated.(Model)
+	if replies.calledCursor != "cursor-2" {
+		t.Fatalf("LoadReplies cursor = %q, want cursor-2", replies.calledCursor)
+	}
+	view = model.View()
+	pos1 := strings.Index(view, "reply-page-1")
+	pos2 := strings.Index(view, "reply-page-2")
+	if pos1 < 0 || pos2 < 0 {
+		t.Fatalf("want both pages appended:\n%s", view)
+	}
+	if !(pos1 < pos2) {
+		t.Fatalf("want API order page1 then page2:\n%s", view)
+	}
+	if strings.Contains(strings.ToLower(view), "more replies") ||
+		(strings.Contains(view, "press m") && strings.Contains(strings.ToLower(view), "more")) {
+		t.Fatalf("end-of-list must clear load-more hint:\n%s", view)
+	}
+}
+
+func TestDetailMWithNoCursorDoesNotFetch(t *testing.T) {
+	replies := &fakeRepliesLoader{
+		posts:      []domain.Post{{ID: "r1", Text: "only reply"}},
+		nextCursor: "",
+	}
+	model := NewLiveModel([]domain.Post{{
+		ID: "focal", Text: "original",
+	}}, nil, fakeLikeToggler{}).WithRepliesLoader(replies)
+	model.fetcher = nil
+
+	updated, cmd := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = updated.(Model)
+	updated, _ = model.Update(execCmd(cmd))
+	model = updated.(Model)
+	callsAfterFirst := replies.calls
+
+	updated, moreCmd := model.Update(key("m"))
+	model = updated.(Model)
+	if moreCmd != nil {
+		t.Fatal("m with no cursor must not start a fetch")
+	}
+	if replies.calls != callsAfterFirst {
+		t.Fatalf("LoadReplies calls = %d, want %d (no extra fetch)", replies.calls, callsAfterFirst)
+	}
+	view := model.View()
+	if strings.Contains(view, "Loading replies") {
+		t.Fatalf("m with no cursor must not spin loading:\n%s", view)
+	}
+	if !strings.Contains(view, "only reply") {
+		t.Fatalf("replies must remain:\n%s", view)
+	}
+}
+
+func TestDetailHelpListsLoadMore(t *testing.T) {
+	model := NewModel([]domain.Post{{ID: "1", Text: "x"}})
+	updated, _ := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = updated.(Model)
+
+	updated, _ = model.Update(key("?"))
+	model = updated.(Model)
+	help := model.helpText()
+	if !strings.Contains(help, "m") || !strings.Contains(strings.ToLower(help), "more") {
+		t.Fatalf("Detail help should list m for load more:\n%s", help)
+	}
+}
+
 // execCmd runs a Cmd, expanding BatchMsg until a concrete Msg is returned.
 func execCmd(cmd tea.Cmd) tea.Msg {
 	if cmd == nil {
@@ -672,13 +809,32 @@ func execCmd(cmd tea.Cmd) tea.Msg {
 	}
 }
 
-type fakeRepliesLoader struct {
+type fakeRepliesPage struct {
 	posts      []domain.Post
+	nextCursor string
 	err        error
-	calledWith string
 }
 
-func (l *fakeRepliesLoader) LoadReplies(_ context.Context, postID string) ([]domain.Post, error) {
+type fakeRepliesLoader struct {
+	posts        []domain.Post
+	nextCursor   string
+	err          error
+	pages        map[string]fakeRepliesPage
+	calledWith   string
+	calledCursor string
+	calls        int
+}
+
+func (l *fakeRepliesLoader) LoadReplies(_ context.Context, postID, cursor string) ([]domain.Post, string, error) {
 	l.calledWith = postID
-	return l.posts, l.err
+	l.calledCursor = cursor
+	l.calls++
+	if l.pages != nil {
+		page, ok := l.pages[cursor]
+		if !ok {
+			return nil, "", nil
+		}
+		return page.posts, page.nextCursor, page.err
+	}
+	return l.posts, l.nextCursor, l.err
 }
