@@ -545,18 +545,21 @@ func (m *Model) clampDetailScroll() {
 	}
 }
 
+// replyThreadIndent marks reply rows as under the original Detail Post.
+const replyThreadIndent = "  │ "
+
 func (m Model) repliesSection() string {
 	if m.repliesLoading && len(m.replies) == 0 {
-		return metaStyle.Render("  Loading replies…")
+		return indentLines(replyThreadIndent, metaStyle.Render("Loading replies…"))
 	}
 	if m.repliesErr != nil && len(m.replies) == 0 {
-		return errorStyle.Render("  Could not load replies: " + m.repliesErr.Error())
+		return indentLines(replyThreadIndent, errorStyle.Render("Could not load replies: "+m.repliesErr.Error()))
 	}
 	if !m.repliesReady && len(m.replies) == 0 {
 		return ""
 	}
 	if len(m.replies) == 0 {
-		return metaStyle.Render("  No replies")
+		return indentLines(replyThreadIndent, metaStyle.Render("No replies"))
 	}
 	var b strings.Builder
 	for i, reply := range m.replies {
@@ -567,20 +570,20 @@ func (m Model) repliesSection() string {
 	}
 	if m.repliesLoading {
 		b.WriteString("\n\n")
-		b.WriteString(metaStyle.Render("  Loading more replies…"))
+		b.WriteString(indentLines(replyThreadIndent, metaStyle.Render("Loading more replies…")))
 	} else if m.repliesCursor != "" {
 		b.WriteString("\n\n")
-		b.WriteString(metaStyle.Render("  More replies · press m"))
+		b.WriteString(indentLines(replyThreadIndent, metaStyle.Render("More replies · press m")))
 	}
 	if m.repliesErr != nil {
 		b.WriteString("\n\n")
-		b.WriteString(errorStyle.Render("  Could not load replies: " + m.repliesErr.Error()))
+		b.WriteString(indentLines(replyThreadIndent, errorStyle.Render("Could not load replies: "+m.repliesErr.Error())))
 	}
 	return b.String()
 }
 
 func (m Model) replyRowView(post domain.Post) string {
-	header := fmt.Sprintf("  %s  %s  %s",
+	header := fmt.Sprintf("%s  %s  %s",
 		nameStyle.Render(post.DisplayName),
 		handleStyle.Render(post.Handle),
 		metaStyle.Render(post.RelativeTime),
@@ -590,12 +593,21 @@ func (m Model) replyRowView(post domain.Post) string {
 		likeLabel = "Liked"
 	}
 	engagement := metaStyle.Render(fmt.Sprintf("%s %d · Reply %d", likeLabel, post.LikeCount, post.ReplyCount))
-	view := header + "\n" + m.postBody(post.Text)
-	if marker := replyPhotoMarker(post.MediaURLs); marker != "" {
-		view += "\n  " + metaStyle.Render(marker)
+	width := m.width
+	if width <= 0 {
+		width = 80
 	}
-	view += "\n  " + engagement
-	return view
+	bodyWidth := width - lipgloss.Width(replyThreadIndent)
+	if bodyWidth < 1 {
+		bodyWidth = 1
+	}
+	body := textStyle.Width(bodyWidth).Render(post.Text)
+	view := header + "\n" + body
+	if marker := replyPhotoMarker(post.MediaURLs); marker != "" {
+		view += "\n" + metaStyle.Render(marker)
+	}
+	view += "\n" + engagement
+	return indentLines(replyThreadIndent, view)
 }
 
 // replyPhotoMarker is a compact text-only hint when a reply has Media.

@@ -464,6 +464,21 @@ func TestEnterShowsPostThenLoadingThenReplies(t *testing.T) {
 	if strings.Contains(view, "U+") || strings.Contains(view, "\x1b_G") {
 		t.Fatalf("reply rows must not render Kitty Media:\n%s", view)
 	}
+	if !replyLinesIndented(view, "first reply body") {
+		t.Fatalf("reply body must be indented under the original Post:\n%s", view)
+	}
+	if !replyLinesIndented(view, "Reply Author") {
+		t.Fatalf("reply header must be indented under the original Post:\n%s", view)
+	}
+}
+
+func replyLinesIndented(view, needle string) bool {
+	for _, line := range strings.Split(view, "\n") {
+		if strings.Contains(line, needle) {
+			return strings.HasPrefix(line, replyThreadIndent)
+		}
+	}
+	return false
 }
 
 func TestDetailEmptyRepliesShowsEmptyState(t *testing.T) {
