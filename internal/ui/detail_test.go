@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -102,4 +103,130 @@ func TestDetailLStillLikes(t *testing.T) {
 	if !model.posts[0].Liked {
 		t.Fatal("like should remain after successful toggle")
 	}
+}
+
+func TestEnterShowsPostThenLoadingThenReplies(t *testing.T) {
+	replies := &fakeRepliesLoader{posts: []domain.Post{
+		{
+			ID: "r1", DisplayName: "Reply Author", Handle: "@reply",
+			RelativeTime: "2m", Text: "first reply body", LikeCount: 3, ReplyCount: 1,
+		},
+		{
+			ID: "r2", DisplayName: "Other", Handle: "@other",
+			RelativeTime: "1m", Text: "second reply body", LikeCount: 0, ReplyCount: 0,
+			MediaURLs: []string{"https://example.com/photo.jpg"},
+		},
+	}}
+	model := NewLiveModel([]domain.Post{{
+		ID: "focal", DisplayName: "Focal", Handle: "@focal",
+		RelativeTime: "1h", Text: "original post body", LikeCount: 10, ReplyCount: 2,
+		MediaURLs: []string{"https://example.com/1.jpg"},
+	}}, nil, fakeLikeToggler{}).WithRepliesLoader(replies)
+	// Avoid real media HTTP and Kitty clear in this replies-focused test.
+	model.fetcher = nil
+
+	updated, cmd := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = updated.(Model)
+	if model.mode != modeDetail {
+		t.Fatalf("mode = %v, want detail", model.mode)
+	}
+	view := model.View()
+	if !strings.Contains(view, "original post body") {
+		t.Fatalf("Detail should show original Post immediately:\n%s", view)
+	}
+	if !strings.Contains(view, "Loading replies") {
+		t.Fatalf("Detail should show replies loading state:\n%s", view)
+	}
+	if strings.Contains(view, "first reply body") {
+		t.Fatalf("replies must not appear before async load finishes:\n%s", view)
+	}
+	if cmd == nil {
+		t.Fatal("expected replies load command on Enter")
+	}
+
+	msg := execCmd(cmd)
+	if replies.calledWith != "focal" {
+		t.Fatalf("LoadReplies called with %q, want focal", replies.calledWith)
+	}
+
+	updated, _ = model.Update(msg)
+	model = updated.(Model)
+	view = model.View()
+	if strings.Contains(view, "Loading replies") {
+		t.Fatalf("loading should clear after replies arrive:\n%s", view)
+	}
+	if !strings.Contains(view, "original post body") {
+		t.Fatalf("original Post must remain:\n%s", view)
+	}
+	focalPos := strings.Index(view, "original post body")
+	engagementPos := strings.Index(view, "Like 10")
+	replyPos := strings.Index(view, "first reply body")
+	if focalPos < 0 || engagementPos < 0 || replyPos < 0 {
+		t.Fatalf("missing layout pieces:\n%s", view)
+	}
+	if !(focalPos < engagementPos && engagementPos < replyPos) {
+		t.Fatalf("want header/body → engagement → replies order:\n%s", view)
+	}
+	if !strings.Contains(view, "Reply Author") || !strings.Contains(view, "@reply") {
+		t.Fatalf("reply chrome missing author:\n%s", view)
+	}
+	if !strings.Contains(view, "Like 3") || !strings.Contains(view, "Reply 1") {
+		t.Fatalf("reply engagement missing:\n%s", view)
+	}
+	if !strings.Contains(view, "second reply body") {
+		t.Fatalf("second reply missing:\n%s", view)
+	}
+	// Reply Media must stay text-only (no Kitty placeholder path for replies).
+	if strings.Contains(view, "U+") || strings.Contains(view, "\x1b_G") {
+		t.Fatalf("reply rows must not render Kitty Media:\n%s", view)
+	}
+}
+
+// execCmd runs a Cmd, expanding BatchMsg until a concrete Msg is returned.
+func execCmd(cmd tea.Cmd) tea.Msg {
+	if cmd == nil {
+		return nil
+	}
+	msg := cmd()
+	for {
+		batch, ok := msg.(tea.BatchMsg)
+		if !ok {
+			return msg
+		}
+		var next tea.Msg
+		for _, c := range batch {
+			if c == nil {
+				continue
+			}
+			got := c()
+			if _, isBatch := got.(tea.BatchMsg); isBatch {
+				next = got
+				break
+			}
+			if got != nil {
+				// Prefer repliesLoadedMsg when batched with media cmds.
+				if _, isReplies := got.(repliesLoadedMsg); isReplies {
+					return got
+				}
+				if next == nil {
+					next = got
+				}
+			}
+		}
+		msg = next
+		if msg == nil {
+			return nil
+		}
+	}
+}
+
+type fakeRepliesLoader struct {
+	posts      []domain.Post
+	err        error
+	calledWith string
+}
+
+func (l *fakeRepliesLoader) LoadReplies(_ context.Context, postID string) ([]domain.Post, error) {
+	l.calledWith = postID
+	return l.posts, l.err
 }

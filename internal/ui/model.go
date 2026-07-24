@@ -61,6 +61,11 @@ type LikeToggler interface {
 	ToggleLike(context.Context, string, bool) error
 }
 
+// RepliesLoader loads the first page of replies for a Post under Detail.
+type RepliesLoader interface {
+	LoadReplies(context.Context, string) ([]domain.Post, error)
+}
+
 type viewMode int
 
 const (
@@ -70,26 +75,30 @@ const (
 
 // Model is the Reader state and its Focus.
 type Model struct {
-	posts       []domain.Post
-	focus       int
-	mode        viewMode
-	mediaIndex  int // Detail carousel index for the Focused Post
-	help        bool
-	loader      TimelineLoader
-	likeToggler LikeToggler
-	fetcher     mediaFetcher
-	seedKitty   func(transmit, placement string) tea.Cmd
-	urlActions  urlActions
-	loadErr     error
-	likeErr     error
-	urlErr      error
-	likePending bool
-	expired     bool
-	width       int
-	height      int
-	mediaGen    uint64
-	nextImageID uint32
-	media       map[string]activeMedia
+	posts          []domain.Post
+	focus          int
+	mode           viewMode
+	mediaIndex     int // Detail carousel index for the Focused Post
+	help           bool
+	loader         TimelineLoader
+	likeToggler    LikeToggler
+	repliesLoader  RepliesLoader
+	fetcher        mediaFetcher
+	seedKitty      func(transmit, placement string) tea.Cmd
+	urlActions     urlActions
+	loadErr        error
+	likeErr        error
+	urlErr         error
+	likePending    bool
+	expired        bool
+	width          int
+	height         int
+	mediaGen       uint64
+	nextImageID    uint32
+	media          map[string]activeMedia
+	replies        []domain.Post
+	repliesLoading bool
+	repliesGen     uint64
 }
 
 // NewModel creates a Reader with Focus on the first Post.
@@ -117,6 +126,12 @@ func NewLiveModel(posts []domain.Post, loader TimelineLoader, likeToggler LikeTo
 	}
 }
 
+// WithRepliesLoader attaches a replies fetcher used when opening Detail.
+func (m Model) WithRepliesLoader(loader RepliesLoader) Model {
+	m.repliesLoader = loader
+	return m
+}
+
 func (m Model) Init() tea.Cmd {
 	return m.loadTimeline()
 }
@@ -136,6 +151,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.mediaIndex = 0
 		m.mode = modeTimeline
 		m.media = nil
+		m.replies = nil
+		m.repliesLoading = false
+		m.repliesGen++
 		m.loadErr = nil
 		return m.reloadMediaFresh()
 	}
@@ -175,6 +193,23 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
+	if loaded, ok := msg.(repliesLoadedMsg); ok {
+		if loaded.gen != m.repliesGen {
+			return m, nil
+		}
+		if errors.Is(loaded.err, xclient.ErrSessionExpired) {
+			return m.expireSession(), tea.Quit
+		}
+		m.repliesLoading = false
+		if loaded.err != nil {
+			// Task 02 covers empty/error UI; keep replies empty on failure for now.
+			m.replies = nil
+			return m, nil
+		}
+		m.replies = loaded.posts
+		return m, nil
+	}
+
 	if size, ok := msg.(tea.WindowSizeMsg); ok {
 		m.width = size.Width
 		m.height = size.Height
@@ -204,13 +239,23 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.mode = modeDetail
 			m.mediaIndex = 0
 			m.media = nil
-			return m.reloadMediaFresh()
+			m.replies = nil
+			m.repliesLoading = m.repliesLoader != nil
+			m.repliesGen++
+			gen := m.repliesGen
+			postID := m.posts[m.focus].ID
+			var mediaCmd tea.Cmd
+			m, mediaCmd = m.reloadMediaFresh()
+			return m, tea.Batch(mediaCmd, m.loadReplies(postID, gen))
 		}
 	case "esc":
 		if m.mode == modeDetail {
 			m.mode = modeTimeline
 			m.mediaIndex = 0
 			m.media = nil
+			m.replies = nil
+			m.repliesLoading = false
+			m.repliesGen++
 			return m.reloadMediaFresh()
 		}
 	case "n":
@@ -369,7 +414,40 @@ func (m Model) detailView() string {
 	if len(m.posts) == 0 || m.focus < 0 || m.focus >= len(m.posts) {
 		return metaStyle.Render("No Post")
 	}
-	return m.postView(m.posts[m.focus], true)
+	view := m.postView(m.posts[m.focus], true)
+	view += "\n\n" + m.repliesSection()
+	return view
+}
+
+func (m Model) repliesSection() string {
+	if m.repliesLoading {
+		return metaStyle.Render("  Loading replies…")
+	}
+	if len(m.replies) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for i, reply := range m.replies {
+		if i > 0 {
+			b.WriteString("\n\n")
+		}
+		b.WriteString(m.replyRowView(reply))
+	}
+	return b.String()
+}
+
+func (m Model) replyRowView(post domain.Post) string {
+	header := fmt.Sprintf("  %s  %s  %s",
+		nameStyle.Render(post.DisplayName),
+		handleStyle.Render(post.Handle),
+		metaStyle.Render(post.RelativeTime),
+	)
+	likeLabel := "Like"
+	if post.Liked {
+		likeLabel = "Liked"
+	}
+	engagement := metaStyle.Render(fmt.Sprintf("%s %d · Reply %d", likeLabel, post.LikeCount, post.ReplyCount))
+	return header + "\n" + m.postBody(post.Text) + "\n  " + engagement
 }
 
 // visibleRange returns the inclusive-exclusive Post slice for the current page.
@@ -449,6 +527,12 @@ type timelineLoadedMsg struct {
 	err   error
 }
 
+type repliesLoadedMsg struct {
+	posts []domain.Post
+	err   error
+	gen   uint64
+}
+
 type likeToggledMsg struct {
 	postID string
 	liked  bool
@@ -466,6 +550,17 @@ func (m Model) loadTimeline() tea.Cmd {
 	return func() tea.Msg {
 		posts, err := m.loader.LoadHomeTimeline(context.Background())
 		return timelineLoadedMsg{posts: posts, err: err}
+	}
+}
+
+func (m Model) loadReplies(postID string, gen uint64) tea.Cmd {
+	if m.repliesLoader == nil {
+		return nil
+	}
+	loader := m.repliesLoader
+	return func() tea.Msg {
+		posts, err := loader.LoadReplies(context.Background(), postID)
+		return repliesLoadedMsg{posts: posts, err: err, gen: gen}
 	}
 }
 
@@ -504,6 +599,9 @@ func (m Model) expireSession() Model {
 	m.mode = modeTimeline
 	m.mediaIndex = 0
 	m.media = nil
+	m.replies = nil
+	m.repliesLoading = false
+	m.repliesGen++
 	m.loadErr = nil
 	m.likeErr = nil
 	m.urlErr = nil

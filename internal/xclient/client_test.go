@@ -176,3 +176,90 @@ func TestToggleLikeMapsAuthFailureToSessionExpired(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadTweetRepliesMapsFixtureAndAuthenticatesRequest(t *testing.T) {
+	fixture, err := os.ReadFile("testdata/tweet_detail.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, "/i/api/graphql/") || !strings.HasSuffix(r.URL.Path, "/TweetDetail") {
+			t.Fatalf("path = %q, want TweetDetail GraphQL path", r.URL.Path)
+		}
+		if got := r.Header.Get("Authorization"); !strings.HasPrefix(got, "Bearer ") {
+			t.Errorf("Authorization = %q, want Bearer token", got)
+		}
+		if got := r.Header.Get("X-Csrf-Token"); got != "csrf-value" {
+			t.Errorf("X-Csrf-Token = %q, want %q", got, "csrf-value")
+		}
+		if got := r.Header.Get("Cookie"); got != "auth_token=session-token; ct0=csrf-value" {
+			t.Errorf("Cookie = %q", got)
+		}
+		variables := r.URL.Query().Get("variables")
+		if !strings.Contains(variables, `"focalTweetId":"100"`) {
+			t.Errorf("variables = %q, want focalTweetId 100", variables)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(fixture)
+	}))
+	defer server.Close()
+
+	page, err := New(server.Client(), server.URL).LoadTweetReplies(
+		context.Background(),
+		Session{AuthToken: "session-token", CT0: "csrf-value"},
+		"100",
+		"",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if page.NextCursor != "conversation-cursor" {
+		t.Errorf("NextCursor = %q, want conversation-cursor", page.NextCursor)
+	}
+	if len(page.Posts) != 2 {
+		t.Fatalf("got %d replies, want 2 (focal tweet excluded)", len(page.Posts))
+	}
+
+	first := page.Posts[0]
+	if first.ID != "101" || first.DisplayName != "Author B" || first.Handle != "@authorb" {
+		t.Errorf("first identity = %+v", first)
+	}
+	if first.Text != "reply tweet" || first.LikeCount != 5 || first.ReplyCount != 0 || !first.Liked {
+		t.Errorf("first content = %+v", first)
+	}
+	if first.URL != "https://x.com/authorb/status/101" {
+		t.Errorf("first URL = %q", first.URL)
+	}
+	if first.RelativeTime == "" {
+		t.Error("first RelativeTime is empty")
+	}
+
+	second := page.Posts[1]
+	if second.ID != "102" || second.DisplayName != "Author C" || second.Handle != "@authorc" {
+		t.Errorf("second identity = %+v", second)
+	}
+	if second.Text != "second reply" || second.LikeCount != 2 || second.ReplyCount != 1 {
+		t.Errorf("second content = %+v", second)
+	}
+	if len(second.MediaURLs) != 1 || second.MediaURLs[0] != "https://pbs.twimg.com/reply-photo.jpg" {
+		t.Errorf("second MediaURLs = %#v", second.MediaURLs)
+	}
+}
+
+func TestLoadTweetRepliesMapsAuthFailureToSessionExpired(t *testing.T) {
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(status)
+			}))
+			defer server.Close()
+
+			_, err := New(server.Client(), server.URL).LoadTweetReplies(context.Background(), Session{}, "100", "")
+			if !errors.Is(err, ErrSessionExpired) {
+				t.Fatalf("error = %v, want ErrSessionExpired", err)
+			}
+		})
+	}
+}

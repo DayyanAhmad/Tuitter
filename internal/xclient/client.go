@@ -17,10 +17,17 @@ import (
 const (
 	defaultBaseURL       = "https://x.com"
 	homeTimelineQuery    = "c-CzHF1LboFilMpsx4ZCrQ"
+	tweetDetailQuery     = "xd_EMdYvB9hfZsZ6Idri0w"
 	favoriteTweetQuery   = "lI07N6Otwv1PhnEgXILM7A"
 	unfavoriteTweetQuery = "ZYKSe-w7KEslx3JhSIk5LA"
 	webBearerToken       = "AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA"
 )
+
+// ConversationPage is one page of replies under a Post (API default order).
+type ConversationPage struct {
+	Posts      []domain.Post
+	NextCursor string
+}
 
 // ErrSessionExpired indicates that X rejected the supplied Session.
 var ErrSessionExpired = errors.New("session expired")
@@ -83,6 +90,41 @@ func (c *Client) LoadHomeTimeline(ctx context.Context, session Session) ([]domai
 	}
 
 	return payload.posts(), nil
+}
+
+// LoadTweetReplies loads one page of replies for the given Post via TweetDetail.
+// Pass an empty cursor for the first page; a non-empty cursor requests the next page.
+func (c *Client) LoadTweetReplies(ctx context.Context, session Session, tweetID, cursor string) (ConversationPage, error) {
+	endpoint, err := c.tweetDetailURL(tweetID, cursor)
+	if err != nil {
+		return ConversationPage{}, err
+	}
+
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return ConversationPage{}, fmt.Errorf("create TweetDetail request: %w", err)
+	}
+	setSessionHeaders(request, session)
+
+	response, err := c.httpClient.Do(request)
+	if err != nil {
+		return ConversationPage{}, fmt.Errorf("load TweetDetail: %w", err)
+	}
+	defer response.Body.Close()
+
+	if response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden {
+		return ConversationPage{}, ErrSessionExpired
+	}
+	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
+		return ConversationPage{}, fmt.Errorf("load TweetDetail: unexpected HTTP status %s", response.Status)
+	}
+
+	var payload tweetDetailResponse
+	if err := json.NewDecoder(response.Body).Decode(&payload); err != nil {
+		return ConversationPage{}, fmt.Errorf("decode TweetDetail response: %w", err)
+	}
+
+	return payload.page(tweetID), nil
 }
 
 // ToggleLike likes a Post when liked is false and unlikes it when liked is true.
@@ -166,6 +208,57 @@ func (c *Client) homeTimelineURL() (string, error) {
 	return parsed.String(), nil
 }
 
+func (c *Client) tweetDetailURL(tweetID, cursor string) (string, error) {
+	variables := map[string]any{
+		"focalTweetId":                           tweetID,
+		"referrer":                               "tweet",
+		"with_rux_injections":                    false,
+		"includePromotedContent":                 true,
+		"rankingMode":                            "Relevance",
+		"withCommunity":                          true,
+		"withQuickPromoteEligibilityTweetFields": true,
+		"withBirdwatchNotes":                     true,
+		"withVoice":                              true,
+		"count":                                  20,
+	}
+	if cursor != "" {
+		variables["cursor"] = cursor
+	}
+	variablesJSON, err := json.Marshal(variables)
+	if err != nil {
+		return "", fmt.Errorf("encode TweetDetail variables: %w", err)
+	}
+	features, err := json.Marshal(map[string]bool{
+		"responsive_web_graphql_timeline_navigation_enabled": true,
+		"longform_notetweets_consumption_enabled":            true,
+		"view_counts_everywhere_api_enabled":                 true,
+	})
+	if err != nil {
+		return "", fmt.Errorf("encode TweetDetail features: %w", err)
+	}
+	fieldToggles, err := json.Marshal(map[string]bool{
+		"withArticleRichContentState":   true,
+		"withArticlePlainText":          false,
+		"withGrokAnalyze":               false,
+		"withDisallowedReplyControls":   false,
+	})
+	if err != nil {
+		return "", fmt.Errorf("encode TweetDetail fieldToggles: %w", err)
+	}
+
+	endpoint := c.baseURL + "/i/api/graphql/" + tweetDetailQuery + "/TweetDetail"
+	parsed, err := url.Parse(endpoint)
+	if err != nil {
+		return "", fmt.Errorf("parse TweetDetail endpoint: %w", err)
+	}
+	query := parsed.Query()
+	query.Set("variables", string(variablesJSON))
+	query.Set("features", string(features))
+	query.Set("fieldToggles", string(fieldToggles))
+	parsed.RawQuery = query.Encode()
+	return parsed.String(), nil
+}
+
 type homeTimelineResponse struct {
 	Data struct {
 		Home struct {
@@ -176,18 +269,39 @@ type homeTimelineResponse struct {
 	} `json:"data"`
 }
 
+type tweetDetailResponse struct {
+	Data struct {
+		ThreadedConversation struct {
+			Instructions []timelineInstruction `json:"instructions"`
+		} `json:"threaded_conversation_with_injections_v2"`
+	} `json:"data"`
+}
+
 type timelineInstruction struct {
 	Entries []timelineEntry `json:"entries"`
 }
 
 type timelineEntry struct {
-	Content struct {
-		ItemContent struct {
-			TweetResults struct {
-				Result *graphQLTweet `json:"result"`
-			} `json:"tweet_results"`
-		} `json:"itemContent"`
-	} `json:"content"`
+	Content timelineEntryContent `json:"content"`
+}
+
+type timelineEntryContent struct {
+	ItemContent tweetItemContent `json:"itemContent"`
+	Items       []nestedTimelineItem `json:"items"`
+	CursorType  string               `json:"cursorType"`
+	Value       string               `json:"value"`
+}
+
+type nestedTimelineItem struct {
+	Item struct {
+		ItemContent tweetItemContent `json:"itemContent"`
+	} `json:"item"`
+}
+
+type tweetItemContent struct {
+	TweetResults struct {
+		Result *graphQLTweet `json:"result"`
+	} `json:"tweet_results"`
 }
 
 type graphQLTweet struct {
@@ -241,6 +355,30 @@ func (payload homeTimelineResponse) posts() []domain.Post {
 		}
 	}
 	return posts
+}
+
+func (payload tweetDetailResponse) page(focalTweetID string) ConversationPage {
+	var page ConversationPage
+	for _, instruction := range payload.Data.ThreadedConversation.Instructions {
+		for _, entry := range instruction.Entries {
+			if entry.Content.CursorType == "Bottom" && entry.Content.Value != "" {
+				page.NextCursor = entry.Content.Value
+			}
+			if tweet := entry.Content.ItemContent.TweetResults.Result; tweet != nil {
+				if post := tweet.post(); post.ID != "" && post.ID != focalTweetID {
+					page.Posts = append(page.Posts, post)
+				}
+			}
+			for _, nested := range entry.Content.Items {
+				if tweet := nested.Item.ItemContent.TweetResults.Result; tweet != nil {
+					if post := tweet.post(); post.ID != "" && post.ID != focalTweetID {
+						page.Posts = append(page.Posts, post)
+					}
+				}
+			}
+		}
+	}
+	return page
 }
 
 func (tweet *graphQLTweet) post() domain.Post {

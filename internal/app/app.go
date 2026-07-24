@@ -29,7 +29,7 @@ func Main(progName string) {
 			client:  xclient.New(nil, ""),
 			session: sess,
 		}
-		program := tea.NewProgram(ui.NewLiveModel(nil, loader, loader), tea.WithAltScreen())
+		program := tea.NewProgram(ui.NewLiveModel(nil, loader, loader).WithRepliesLoader(loader), tea.WithAltScreen())
 		model, err := program.Run()
 		fmt.Fprint(os.Stdout, "\x1b_Ga=d\x1b\\")
 		return model, err
@@ -136,4 +136,12 @@ func (l timelineLoader) LoadHomeTimeline(ctx context.Context) ([]domain.Post, er
 
 func (l timelineLoader) ToggleLike(ctx context.Context, postID string, liked bool) error {
 	return l.client.ToggleLike(ctx, l.session, postID, liked)
+}
+
+func (l timelineLoader) LoadReplies(ctx context.Context, postID string) ([]domain.Post, error) {
+	page, err := l.client.LoadTweetReplies(ctx, l.session, postID, "")
+	if err != nil {
+		return nil, err
+	}
+	return page.Posts, nil
 }
