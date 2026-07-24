@@ -367,11 +367,53 @@ func (m *Model) cycleMedia(delta int) {
 }
 
 // View renders the Reader chrome and either the Timeline page or Detail.
+// readerColumnCap is the max content width for the centered Reader strip.
+const readerColumnCap = 80
+
+// contentWidth is the Reader column width: min(terminal, 80).
+func (m Model) contentWidth() int {
+	w := m.width
+	if w <= 0 {
+		w = 80
+	}
+	if w > readerColumnCap {
+		return readerColumnCap
+	}
+	return w
+}
+
+// leftMargin is equal side padding outside the Reader column.
+// Odd leftover column sits on the right (integer divide).
+func (m Model) leftMargin() int {
+	w := m.width
+	if w <= 0 {
+		w = 80
+	}
+	return (w - m.contentWidth()) / 2
+}
+
+// applyReaderColumn offsets every non-empty line by leftMargin so chrome,
+// page content, help, and footer share one centered strip.
+func (m Model) applyReaderColumn(s string) string {
+	margin := m.leftMargin()
+	if margin <= 0 {
+		return s
+	}
+	pad := strings.Repeat(" ", margin)
+	lines := strings.Split(s, "\n")
+	for i, line := range lines {
+		if line != "" {
+			lines[i] = pad + line
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
 func (m Model) View() string {
 	top := m.chromeTop()
 	if m.expired {
 		top += errorStyle.Render("Session expired; Session cookies must be re-imported.")
-		return m.pinFooter(top, "")
+		return m.applyReaderColumn(m.pinFooter(top, ""))
 	}
 
 	footer := m.footerBlock()
@@ -388,7 +430,7 @@ func (m Model) View() string {
 			}
 		}
 	}
-	return m.pinFooter(body.String(), footer)
+	return m.applyReaderColumn(m.pinFooter(body.String(), footer))
 }
 
 // chromeTop is brand + view label + load/like/url error banners above page content.
@@ -593,10 +635,7 @@ func (m Model) replyRowView(post domain.Post) string {
 		likeLabel = "Liked"
 	}
 	engagement := metaStyle.Render(fmt.Sprintf("%s %d · Reply %d", likeLabel, post.LikeCount, post.ReplyCount))
-	width := m.width
-	if width <= 0 {
-		width = 80
-	}
+	width := m.contentWidth()
 	bodyWidth := width - lipgloss.Width(replyThreadIndent)
 	if bodyWidth < 1 {
 		bodyWidth = 1
@@ -831,11 +870,8 @@ func (m Model) postView(post domain.Post, focused bool) string {
 }
 
 func (m Model) postBody(text string) string {
-	width := m.width
-	if width <= 0 {
-		width = 80
-	}
-	// Indent inside the width so wrapped lines stay within the terminal.
+	width := m.contentWidth()
+	// Indent inside the column so wrapped lines stay within the Reader strip.
 	return textStyle.Width(width).PaddingLeft(2).Render(text)
 }
 

@@ -59,10 +59,7 @@ func defaultSeedKitty(transmit, placement string) tea.Cmd {
 }
 
 func (m Model) mediaCells() (cols, rows int) {
-	w := m.width
-	if w <= 0 {
-		w = 80
-	}
+	w := m.contentWidth()
 	if m.mode == modeDetail {
 		cols = min(56, max(28, w-4))
 		rows = min(22, max(12, cols*2/5))
