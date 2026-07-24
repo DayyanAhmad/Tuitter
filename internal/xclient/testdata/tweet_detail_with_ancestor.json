@@ -1,0 +1,115 @@
+{
+  "data": {
+    "threaded_conversation_with_injections_v2": {
+      "instructions": [
+        {
+          "type": "TimelineAddEntries",
+          "entries": [
+            {
+              "entryId": "conversation-thread",
+              "content": {
+                "items": [
+                  {
+                    "item": {
+                      "itemContent": {
+                        "tweet_results": {
+                          "result": {
+                            "__typename": "Tweet",
+                            "rest_id": "99",
+                            "core": {
+                              "user_results": {
+                                "result": {
+                                  "legacy": {
+                                    "name": "Author Root",
+                                    "screen_name": "authorroot"
+                                  }
+                                }
+                              }
+                            },
+                            "legacy": {
+                              "full_text": "ancestor tweet",
+                              "created_at": "Sat Mar 08 12:00:00 +0000 2026",
+                              "favorite_count": 50,
+                              "reply_count": 1,
+                              "favorited": false
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "item": {
+                      "itemContent": {
+                        "tweet_results": {
+                          "result": {
+                            "__typename": "Tweet",
+                            "rest_id": "100",
+                            "core": {
+                              "user_results": {
+                                "result": {
+                                  "legacy": {
+                                    "name": "Author A",
+                                    "screen_name": "authora"
+                                  }
+                                }
+                              }
+                            },
+                            "legacy": {
+                              "full_text": "focal reply",
+                              "created_at": "Sat Mar 08 12:10:00 +0000 2026",
+                              "favorite_count": 10,
+                              "reply_count": 1,
+                              "favorited": false
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "item": {
+                      "itemContent": {
+                        "tweet_results": {
+                          "result": {
+                            "__typename": "Tweet",
+                            "rest_id": "101",
+                            "core": {
+                              "user_results": {
+                                "result": {
+                                  "legacy": {
+                                    "name": "Author B",
+                                    "screen_name": "authorb"
+                                  }
+                                }
+                              }
+                            },
+                            "legacy": {
+                              "full_text": "reply to focal",
+                              "created_at": "Sat Mar 08 12:12:00 +0000 2026",
+                              "favorite_count": 5,
+                              "reply_count": 0,
+                              "favorited": true
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "entryId": "cursor-bottom",
+              "content": {
+                "entryType": "TimelineTimelineCursor",
+                "cursorType": "Bottom",
+                "value": "conversation-cursor"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

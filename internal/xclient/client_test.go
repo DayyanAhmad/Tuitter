@@ -248,6 +248,36 @@ func TestLoadTweetRepliesMapsFixtureAndAuthenticatesRequest(t *testing.T) {
 	}
 }
 
+func TestLoadTweetRepliesExcludesConversationAncestors(t *testing.T) {
+	fixture, err := os.ReadFile("testdata/tweet_detail_with_ancestor.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(fixture)
+	}))
+	defer server.Close()
+
+	page, err := New(server.Client(), server.URL).LoadTweetReplies(
+		context.Background(),
+		Session{AuthToken: "session-token", CT0: "csrf-value"},
+		"100",
+		"",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(page.Posts) != 1 {
+		t.Fatalf("got %d replies, want 1 (ancestor excluded)", len(page.Posts))
+	}
+	if page.Posts[0].ID != "101" {
+		t.Errorf("reply ID = %q, want 101 (not ancestor 99)", page.Posts[0].ID)
+	}
+}
+
 func TestLoadTweetRepliesMapsAuthFailureToSessionExpired(t *testing.T) {
 	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
 		t.Run(http.StatusText(status), func(t *testing.T) {

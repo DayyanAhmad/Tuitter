@@ -359,24 +359,45 @@ func (payload homeTimelineResponse) posts() []domain.Post {
 
 func (payload tweetDetailResponse) page(focalTweetID string) ConversationPage {
 	var page ConversationPage
+	var allNonFocal []domain.Post
+	var afterFocal []domain.Post
+	seenFocal := false
+
+	consider := func(tweet *graphQLTweet) {
+		if tweet == nil {
+			return
+		}
+		post := tweet.post()
+		if post.ID == "" {
+			return
+		}
+		if post.ID == focalTweetID {
+			seenFocal = true
+			return
+		}
+		allNonFocal = append(allNonFocal, post)
+		if seenFocal {
+			afterFocal = append(afterFocal, post)
+		}
+	}
+
 	for _, instruction := range payload.Data.ThreadedConversation.Instructions {
 		for _, entry := range instruction.Entries {
 			if entry.Content.CursorType == "Bottom" && entry.Content.Value != "" {
 				page.NextCursor = entry.Content.Value
 			}
-			if tweet := entry.Content.ItemContent.TweetResults.Result; tweet != nil {
-				if post := tweet.post(); post.ID != "" && post.ID != focalTweetID {
-					page.Posts = append(page.Posts, post)
-				}
-			}
+			consider(entry.Content.ItemContent.TweetResults.Result)
 			for _, nested := range entry.Content.Items {
-				if tweet := nested.Item.ItemContent.TweetResults.Result; tweet != nil {
-					if post := tweet.post(); post.ID != "" && post.ID != focalTweetID {
-						page.Posts = append(page.Posts, post)
-					}
-				}
+				consider(nested.Item.ItemContent.TweetResults.Result)
 			}
 		}
+	}
+
+	if seenFocal {
+		page.Posts = afterFocal
+	} else {
+		// Focal missing from payload: keep prior "all non-focal" behavior for root fixtures.
+		page.Posts = allNonFocal
 	}
 	return page
 }
