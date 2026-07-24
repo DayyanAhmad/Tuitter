@@ -12,7 +12,6 @@ import (
 )
 
 const (
-	timelineWideMinWidth = 60
 	timelineThumbMaxCols = 24
 	timelineThumbMaxRows = 8
 )
@@ -72,28 +71,8 @@ func (m Model) mediaCells() (cols, rows int) {
 	return m.timelineThumbCells()
 }
 
-func (m Model) timelineWide() bool {
-	w := m.width
-	if w <= 0 {
-		w = 80
-	}
-	return w >= timelineWideMinWidth
-}
-
 func (m Model) timelineThumbCells() (cols, rows int) {
 	return timelineThumbMaxCols, timelineThumbMaxRows
-}
-
-func (m Model) timelineBodyWidth(thumbCols int) int {
-	w := m.width
-	if w <= 0 {
-		w = 80
-	}
-	body := w - 2 - thumbCols - 1
-	if body < 1 {
-		body = 1
-	}
-	return body
 }
 
 // mediaLoadRange is the visible page expanded by mediaPrefetch Posts.
@@ -364,80 +343,8 @@ func overlayThumbHint(thumbBlock, hint string, cols int) string {
 	return strings.Join(lines, "\n")
 }
 
-func joinSideBySide(thumbBlock, bodyBlock string, thumbCols int) string {
-	thumbLines := strings.Split(thumbBlock, "\n")
-	bodyLines := strings.Split(bodyBlock, "\n")
-	rows := max(len(thumbLines), len(bodyLines))
-	out := make([]string, rows)
-	for i := 0; i < rows; i++ {
-		thumbLine := ""
-		if i < len(thumbLines) {
-			thumbLine = thumbLines[i]
-		}
-		bodyLine := ""
-		if i < len(bodyLines) {
-			bodyLine = bodyLines[i]
-		}
-		// Reset SGR after the thumb so body styles cannot affect later rows'
-		// Kitty image-id FG (placeholders are per-row colored, but be explicit).
-		out[i] = padCellWidth(thumbLine, thumbCols) + "\x1b[39m " + bodyLine
-	}
-	return strings.Join(out, "\n")
-}
-
-func (m Model) timelineMediaCard(thumbBlock, text string, thumbCols, thumbRows int) string {
-	narrowW := m.timelineBodyWidth(thumbCols)
-	narrowRendered := textStyle.Width(narrowW).Render(text)
-	narrowLines := strings.Split(narrowRendered, "\n")
-
-	var besideLines []string
-	var underLines []string
-	if len(narrowLines) <= thumbRows {
-		besideLines = narrowLines
-	} else {
-		besideLines = narrowLines[:thumbRows]
-		overflow := strings.Join(narrowLines[thumbRows:], " ")
-		fullW := m.width
-		if fullW <= 0 {
-			fullW = 80
-		}
-		underW := fullW - 2
-		if underW < 1 {
-			underW = 1
-		}
-		underRendered := textStyle.Width(underW).Render(overflow)
-		underLines = strings.Split(underRendered, "\n")
-	}
-
-	card := joinSideBySide(thumbBlock, strings.Join(besideLines, "\n"), thumbCols)
-	if len(underLines) > 0 {
-		card += "\n" + strings.Join(underLines, "\n")
-	}
-	return card
-}
-
-func (m Model) timelineMediaCardLineCount(text string, thumbCols, thumbRows int) int {
-	narrowW := m.timelineBodyWidth(thumbCols)
-	narrowRendered := textStyle.Width(narrowW).Render(text)
-	narrowLines := strings.Split(narrowRendered, "\n")
-	if len(narrowLines) <= thumbRows {
-		return max(thumbRows, len(narrowLines))
-	}
-	overflow := strings.Join(narrowLines[thumbRows:], " ")
-	fullW := m.width
-	if fullW <= 0 {
-		fullW = 80
-	}
-	underW := fullW - 2
-	if underW < 1 {
-		underW = 1
-	}
-	underRendered := textStyle.Width(underW).Render(overflow)
-	return thumbRows + lipgloss.Height(underRendered)
-}
-
-// stackedTimelineMediaBlock is the narrow Timeline fallback: body above, thumb below.
-// Loading and failed states reserve the same ~24×8 box as the wide side-by-side path.
+// stackedTimelineMediaBlock is the Timeline Media card: body above, thumb below.
+// Loading and failed states reserve the same ~24×8 box.
 func (m Model) stackedTimelineMediaBlock(postID string, cols, rows int) string {
 	am, ok := m.media[postID]
 	if ok && am.ready && am.placeholders != "" {

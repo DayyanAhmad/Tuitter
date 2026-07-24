@@ -9,10 +9,10 @@ import (
 	"github.com/local/xeeting/internal/kittyimg"
 )
 
-// Regression: side-by-side body text used to sit on the same lines as Kitty
-// placeholders and wipe the image-id FG SGR, so only the first row painted
-// (thin horizontal sliver in Ghostty).
-func TestSideBySideKeepsImageIDColorOnEveryPlaceholderRow(t *testing.T) {
+// Regression: joining body text onto Kitty placeholder rows wiped the image-id
+// FG SGR, so only the first row painted (thin horizontal sliver in Ghostty).
+// Stacked Timeline must keep per-row FG intact on every placeholder line.
+func TestStackedTimelineKeepsImageIDColorOnEveryPlaceholderRow(t *testing.T) {
 	png, err := os.ReadFile("../../testdata/spike.png")
 	if err != nil {
 		t.Fatal(err)
@@ -33,7 +33,7 @@ func TestSideBySideKeepsImageIDColorOnEveryPlaceholderRow(t *testing.T) {
 
 	model := NewModel([]domain.Post{{
 		ID: "1", DisplayName: "A", Handle: "@a",
-		Text:      "Agree? side-by-side body must not kill Kitty rows",
+		Text:      "Agree? stacked body must not kill Kitty rows",
 		MediaURLs: []string{"https://example.com/1.jpg"},
 	}})
 	model.width = 80
@@ -50,7 +50,7 @@ func TestSideBySideKeepsImageIDColorOnEveryPlaceholderRow(t *testing.T) {
 		}
 		phRows++
 		if !strings.Contains(line, fg) {
-			t.Fatalf("View placeholder row missing FG after side-by-side join:\n%s", line)
+			t.Fatalf("View placeholder row missing FG on stacked Timeline:\n%s", line)
 		}
 	}
 	if phRows != timelineThumbMaxRows {

@@ -62,7 +62,7 @@ func TestTimelinePageKeepsNeighborsWhenFocusHasMedia(t *testing.T) {
 	}
 }
 
-func TestWideTimelineMediaPostSideBySideLayout(t *testing.T) {
+func TestWideTimelineMediaPostStackedLayout(t *testing.T) {
 	model := NewModel([]domain.Post{{
 		ID: "1", DisplayName: "A", Handle: "@a", Text: "hello",
 		MediaURLs: []string{"https://example.com/1.jpg"},
@@ -81,28 +81,19 @@ func TestWideTimelineMediaPostSideBySideLayout(t *testing.T) {
 		t.Fatalf("header should be first full-width line:\n%s", view)
 	}
 
-	engIdx := -1
-	for i, line := range lines {
-		if strings.Contains(line, "Like 3") {
-			engIdx = i
-			break
-		}
+	textAt := strings.Index(view, "hello")
+	mediaAt := strings.Index(view, "MEDIA")
+	likeAt := strings.Index(view, "Like 3")
+	if textAt < 0 || mediaAt < 0 || likeAt < 0 {
+		t.Fatalf("missing pieces:\n%s", view)
 	}
-	if engIdx < 0 {
-		t.Fatalf("missing engagement:\n%s", view)
+	if !(textAt < mediaAt && mediaAt < likeAt) {
+		t.Fatalf("wide Timeline should stack text → media → engagement:\n%s", view)
 	}
-
-	sideBySide := false
-	for _, line := range lines[1:engIdx] {
+	for _, line := range lines {
 		if strings.Contains(line, "MEDIA") && strings.Contains(line, "hello") {
-			sideBySide = true
+			t.Fatalf("wide Timeline must not side-by-side body and thumb:\n%s", view)
 		}
-		if strings.Contains(line, "MEDIA") && !strings.Contains(line, "hello") {
-			t.Fatalf("thumb should not sit alone between body and engagement:\n%s", view)
-		}
-	}
-	if !sideBySide {
-		t.Fatalf("want thumb beside body on wide Timeline:\n%s", view)
 	}
 }
 
@@ -168,7 +159,7 @@ func TestLoadingMediaReservesThumbBoxHeight(t *testing.T) {
 	}
 }
 
-func TestWideTimelineLongBodyWrapsUnderThumb(t *testing.T) {
+func TestWideTimelineLongBodyStaysAboveThumb(t *testing.T) {
 	long := strings.Repeat("wrapword ", 120)
 	model := NewModel([]domain.Post{{
 		ID: "1", DisplayName: "A", Handle: "@a", Text: long,
@@ -182,40 +173,47 @@ func TestWideTimelineLongBodyWrapsUnderThumb(t *testing.T) {
 	view := model.postView(model.posts[0], true)
 	lines := strings.Split(view, "\n")
 
+	mediaIdx := -1
 	engIdx := -1
 	for i, line := range lines {
+		if mediaIdx < 0 && strings.Contains(line, "MEDIA") {
+			mediaIdx = i
+		}
 		if strings.Contains(line, "Like 2") {
 			engIdx = i
 			break
 		}
 	}
-	if engIdx < 0 {
-		t.Fatalf("missing engagement:\n%s", view)
+	if mediaIdx < 0 || engIdx < 0 {
+		t.Fatalf("missing media or engagement:\n%s", view)
+	}
+	if mediaIdx >= engIdx {
+		t.Fatalf("thumb should sit above engagement:\n%s", view)
 	}
 
-	sideBySide := 0
-	underThumb := 0
+	bodyRows := 0
 	gutter := 2 + timelineThumbMaxCols + 1
-	for _, line := range lines[1:engIdx] {
+	for _, line := range lines[1:mediaIdx] {
 		idx := strings.Index(line, "wrapword")
 		if idx < 0 {
 			continue
 		}
+		bodyRows++
 		if idx >= gutter {
-			sideBySide++
-		} else {
-			underThumb++
+			t.Fatalf("wide stacked body must not use side-by-side gutter:\n%s", view)
 		}
 	}
-	if sideBySide != timelineThumbMaxRows {
-		t.Fatalf("want %d side-by-side rows beside thumb, got %d:\n%s", timelineThumbMaxRows, sideBySide, view)
+	if bodyRows < 2 {
+		t.Fatalf("long body should wrap full-width above thumb, got %d body rows:\n%s", bodyRows, view)
 	}
-	if underThumb < 2 {
-		t.Fatalf("long body should continue full-width under thumb, got %d under rows:\n%s", underThumb, view)
+	for _, line := range lines[mediaIdx:engIdx] {
+		if strings.Contains(line, "wrapword") {
+			t.Fatalf("body must not continue under/beside thumb on stacked Timeline:\n%s", view)
+		}
 	}
 }
 
-func TestVisibleRangeBudgetsWrapUnderLines(t *testing.T) {
+func TestVisibleRangeBudgetsStackedMediaLines(t *testing.T) {
 	long := strings.Repeat("packword ", 120)
 	posts := make([]domain.Post, 10)
 	for i := range posts {
@@ -237,7 +235,7 @@ func TestVisibleRangeBudgetsWrapUnderLines(t *testing.T) {
 
 	start, end := model.visibleRange()
 	if end-start < 3 {
-		t.Fatalf("visible range %d:%d too small; wrap-under height not budgeted", start, end)
+		t.Fatalf("visible range %d:%d too small; stacked media height not budgeted", start, end)
 	}
 
 	view := model.View()
@@ -326,29 +324,34 @@ func TestNarrowTimelineMediaPostStackedLayout(t *testing.T) {
 	}
 }
 
-func TestTimelineMediaPostSideBySideAtThreshold(t *testing.T) {
+func TestTimelineMediaPostStackedAtFormerWideThreshold(t *testing.T) {
 	model := NewModel([]domain.Post{{
 		ID: "1", DisplayName: "A", Handle: "@a", Text: "hello",
 		MediaURLs: []string{"https://example.com/1.jpg"},
 		LikeCount: 3, ReplyCount: 1,
 	}})
-	model.width = timelineWideMinWidth
+	model.width = 60
 	model.media = map[string]activeMedia{
 		"1": {postID: "1", ready: true, placeholders: "MEDIA"},
 	}
 	view := model.postView(model.posts[0], true)
-	sideBySide := false
+	textAt := strings.Index(view, "hello")
+	mediaAt := strings.Index(view, "MEDIA")
+	likeAt := strings.Index(view, "Like 3")
+	if textAt < 0 || mediaAt < 0 || likeAt < 0 {
+		t.Fatalf("missing pieces:\n%s", view)
+	}
+	if !(textAt < mediaAt && mediaAt < likeAt) {
+		t.Fatalf("at 60 cols want stacked Timeline media card:\n%s", view)
+	}
 	for _, line := range strings.Split(view, "\n") {
 		if strings.Contains(line, "MEDIA") && strings.Contains(line, "hello") {
-			sideBySide = true
+			t.Fatalf("at 60 cols must not side-by-side body and thumb:\n%s", view)
 		}
-	}
-	if !sideBySide {
-		t.Fatalf("at %d cols want side-by-side Timeline media card:\n%s", timelineWideMinWidth, view)
 	}
 }
 
-func TestTimelineMediaLayoutSwitchesOnResize(t *testing.T) {
+func TestTimelineMediaStaysStackedOnResize(t *testing.T) {
 	post := domain.Post{
 		ID: "1", DisplayName: "A", Handle: "@a", Text: "hello",
 		MediaURLs: []string{"https://example.com/1.jpg"},
@@ -360,33 +363,29 @@ func TestTimelineMediaLayoutSwitchesOnResize(t *testing.T) {
 		"1": {postID: "1", ready: true, placeholders: "MEDIA"},
 	}
 
-	model.width = 59
-	narrow := model.postView(post, true)
-	if strings.Contains(narrow, "MEDIA") && strings.Contains(narrow, "hello") &&
-		strings.Index(narrow, "hello") < strings.Index(narrow, "MEDIA") {
-		// stacked: hello before MEDIA on separate concerns — check no same-line pairing
-		for _, line := range strings.Split(narrow, "\n") {
+	assertStacked := func(t *testing.T, view, label string) {
+		t.Helper()
+		textAt := strings.Index(view, "hello")
+		mediaAt := strings.Index(view, "MEDIA")
+		if textAt < 0 || mediaAt < 0 || textAt >= mediaAt {
+			t.Fatalf("%s should stack text above thumb:\n%s", label, view)
+		}
+		for _, line := range strings.Split(view, "\n") {
 			if strings.Contains(line, "MEDIA") && strings.Contains(line, "hello") {
-				t.Fatalf("narrow view should be stacked:\n%s", narrow)
+				t.Fatalf("%s must not side-by-side body and thumb:\n%s", label, view)
 			}
 		}
 	}
+
+	model.width = 59
+	assertStacked(t, model.postView(post, true), "narrow view")
 
 	updated, _ := model.Update(tea.WindowSizeMsg{Width: 80, Height: 40})
 	model = updated.(Model)
 	model.media = map[string]activeMedia{
 		"1": {postID: "1", ready: true, placeholders: "MEDIA"},
 	}
-	wide := model.postView(post, true)
-	sideBySide := false
-	for _, line := range strings.Split(wide, "\n") {
-		if strings.Contains(line, "MEDIA") && strings.Contains(line, "hello") {
-			sideBySide = true
-		}
-	}
-	if !sideBySide {
-		t.Fatalf("wide view after resize should be side-by-side:\n%s", wide)
-	}
+	assertStacked(t, model.postView(post, true), "wide view after resize")
 }
 
 func TestNarrowTimelineLongBodyFullWidth(t *testing.T) {
@@ -496,7 +495,7 @@ func TestNarrowTimelineFailedMediaReservesThumbBox(t *testing.T) {
 	}
 }
 
-func TestWideTimelineWrapUnderRespectsIndent(t *testing.T) {
+func TestWideTimelineStackedBodyRespectsWidth(t *testing.T) {
 	long := strings.Repeat("underwrap ", 120)
 	model := NewModel([]domain.Post{{
 		ID: "1", DisplayName: "A", Handle: "@a", Text: long,
@@ -510,25 +509,23 @@ func TestWideTimelineWrapUnderRespectsIndent(t *testing.T) {
 	view := model.postView(model.posts[0], true)
 	lines := strings.Split(view, "\n")
 
+	mediaIdx := -1
 	engIdx := -1
 	for i, line := range lines {
+		if mediaIdx < 0 && strings.Contains(line, "MEDIA") {
+			mediaIdx = i
+		}
 		if strings.Contains(line, "Like 2") {
 			engIdx = i
 			break
 		}
 	}
-	if engIdx < 0 {
-		t.Fatalf("missing engagement:\n%s", view)
+	if mediaIdx < 0 || engIdx < 0 {
+		t.Fatalf("missing media or engagement:\n%s", view)
 	}
-
-	gutter := 2 + timelineThumbMaxCols + 1
-	for _, line := range lines[1:engIdx] {
-		if strings.Contains(line, "underwrap") {
-			if idx := strings.Index(line, "underwrap"); idx < gutter {
-				if lipgloss.Width(line) > model.width {
-					t.Fatalf("wrap-under line exceeds terminal width (%d): %q (width %d)", model.width, line, lipgloss.Width(line))
-				}
-			}
+	for _, line := range lines[1:mediaIdx] {
+		if strings.Contains(line, "underwrap") && lipgloss.Width(line) > model.width {
+			t.Fatalf("stacked body line exceeds terminal width (%d): %q (width %d)", model.width, line, lipgloss.Width(line))
 		}
 	}
 }

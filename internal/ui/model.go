@@ -680,12 +680,6 @@ func (m Model) estimatePostLines(index int) int {
 	}
 	post := m.posts[index]
 
-	if m.mode == modeTimeline && m.timelineWide() && len(post.MediaURLs) > 0 {
-		thumbCols, thumbRows := m.timelineThumbCells()
-		cardLines := m.timelineMediaCardLineCount(post.Text, thumbCols, thumbRows)
-		return 1 + cardLines + 1 + 1
-	}
-
 	// header + wrapped body + engagement + blank gap
 	lines := 1 + lipgloss.Height(m.postBody(post.Text)) + 1 + 1
 	if len(post.MediaURLs) > 0 {
@@ -813,20 +807,10 @@ func (m Model) postView(post domain.Post, focused bool) string {
 	engagement := meta.Render(fmt.Sprintf("%s %d · Reply %d", likeLabel, post.LikeCount, post.ReplyCount))
 
 	hasMedia := len(post.MediaURLs) > 0
-	if m.mode == modeTimeline && m.timelineWide() && hasMedia {
-		thumbCols, thumbRows := m.timelineThumbCells()
-		thumb := m.mediaThumbBlock(post.ID, thumbCols, thumbRows)
-		if hint := mediaExtraHint(post.MediaURLs); hint != "" {
-			thumb = overlayThumbHint(thumb, hint, thumbCols)
-		}
-		card := m.timelineMediaCard(thumb, post.Text, thumbCols, thumbRows)
-		return header + "\n" + indentLines("  ", card) + "\n  " + engagement
-	}
-
 	view := header + "\n" + m.postBody(post.Text)
 	if hasMedia {
 		var block string
-		if m.mode == modeTimeline && !m.timelineWide() {
+		if m.mode == modeTimeline {
 			thumbCols, thumbRows := m.timelineThumbCells()
 			block = m.stackedTimelineMediaBlock(post.ID, thumbCols, thumbRows)
 		} else if line := m.mediaLine(post.ID, focused); line != "" {
