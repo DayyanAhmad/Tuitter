@@ -343,6 +343,17 @@ type graphQLUser struct {
 type graphQLMedia struct {
 	Type  string `json:"type"`
 	Image string `json:"media_url_https"`
+	Video *struct {
+		DurationMillis int `json:"duration_millis"`
+		Variants       []struct {
+			ContentType string `json:"content_type"`
+			Bitrate     int    `json:"bitrate"`
+			URL         string `json:"url"`
+		} `json:"variants"`
+	} `json:"video_info"`
+	Additional *struct {
+		Embeddable bool `json:"embeddable"`
+	} `json:"additional_media_info"`
 }
 
 func (payload homeTimelineResponse) posts() []domain.Post {
@@ -428,11 +439,47 @@ func (tweet *graphQLTweet) post() domain.Post {
 		URL:          "https://x.com/" + screenName + "/status/" + tweet.ID,
 	}
 	for _, media := range tweet.Legacy.Extended.Media {
-		if media.Type == "photo" && media.Image != "" {
+		switch media.Type {
+		case "photo":
+			if media.Image != "" {
+				post.MediaURLs = append(post.MediaURLs, media.Image)
+				post.MediaPlayURLs = append(post.MediaPlayURLs, "")
+			}
+		case "video", "animated_gif":
+			if media.Image == "" {
+				continue
+			}
+			if media.Additional != nil && !media.Additional.Embeddable {
+				continue
+			}
+			playURL := bestMP4URL(media)
+			if playURL == "" {
+				// Poster-only / missing variants: skip (keep prior photo-only Timeline).
+				continue
+			}
 			post.MediaURLs = append(post.MediaURLs, media.Image)
+			post.MediaPlayURLs = append(post.MediaPlayURLs, playURL)
 		}
 	}
 	return post
+}
+
+func bestMP4URL(media graphQLMedia) string {
+	if media.Video == nil {
+		return ""
+	}
+	bestURL := ""
+	bestRate := -1
+	for _, v := range media.Video.Variants {
+		if v.ContentType != "video/mp4" || v.URL == "" {
+			continue
+		}
+		if v.Bitrate > bestRate {
+			bestRate = v.Bitrate
+			bestURL = v.URL
+		}
+	}
+	return bestURL
 }
 
 func relativeTime(createdAt string, now time.Time) string {

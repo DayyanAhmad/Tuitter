@@ -56,6 +56,23 @@ func TestBuildUnicodePayloadUsesTransmitThenVirtualPlacement(t *testing.T) {
 	}
 }
 
+func TestTransmitPNGReplacesSameImageID(t *testing.T) {
+	png, err := os.ReadFile("../../testdata/spike.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := TransmitPNG(png, 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(tx, "a=T") || strings.Contains(tx, "a=p") {
+		t.Fatal("TransmitPNG must only retransmit (a=t), not place")
+	}
+	if !strings.Contains(tx, "i=42") || !strings.Contains(tx, "f=100") {
+		t.Fatalf("transmit missing id/format:\n%q", truncate(tx, 120))
+	}
+}
+
 func TestClearAllSequence(t *testing.T) {
 	if ClearAll() != "\x1b_Ga=d\x1b\\" {
 		t.Fatalf("ClearAll = %q", ClearAll())

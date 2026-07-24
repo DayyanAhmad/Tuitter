@@ -60,6 +60,38 @@ func Build(png []byte, imageID uint32, cols, rows int) (Payload, error) {
 	}, nil
 }
 
+// TransmitPNG builds a Kitty a=t sequence that replaces image data for imageID.
+// Existing U=1 placeholders keep showing the new frame (no re-place).
+func TransmitPNG(png []byte, imageID uint32) (string, error) {
+	if len(png) == 0 {
+		return "", fmt.Errorf("empty png")
+	}
+	if imageID == 0 {
+		return "", fmt.Errorf("image id must be non-zero")
+	}
+	encoded := base64.StdEncoding.EncodeToString(png)
+	var tx strings.Builder
+	first := true
+	for len(encoded) > 0 {
+		chunk := encoded
+		more := 0
+		if len(encoded) > chunkSize {
+			chunk = encoded[:chunkSize]
+			encoded = encoded[chunkSize:]
+			more = 1
+		} else {
+			encoded = ""
+		}
+		if first {
+			fmt.Fprintf(&tx, "\x1b_Gf=100,t=d,i=%d,q=2,m=%d;%s\x1b\\", imageID, more, chunk)
+			first = false
+		} else {
+			fmt.Fprintf(&tx, "\x1b_Gm=%d;%s\x1b\\", more, chunk)
+		}
+	}
+	return tx.String(), nil
+}
+
 // ClearAll returns the Kitty delete-all-images sequence.
 func ClearAll() string {
 	return "\x1b_Ga=d\x1b\\"

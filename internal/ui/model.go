@@ -94,16 +94,21 @@ type Model struct {
 	expired        bool
 	width          int
 	height         int
-	mediaGen       uint64
-	nextImageID    uint32
-	media          map[string]activeMedia
-	replies        []domain.Post
-	repliesLoading bool
-	repliesReady   bool
-	repliesErr     error
-	repliesCursor  string // opaque next-page token; empty means end of list
-	repliesGen     uint64
-	detailScroll   int // line offset into Detail content (Post + replies)
+	mediaGen             uint64
+	nextImageID          uint32
+	media                map[string]activeMedia
+	videoPreviewPostID   string
+	videoPreviewImageID  uint32
+	videoPreviewFrames   [][]byte
+	videoPreviewIdx      int
+	videoPreviewGen      uint64
+	replies              []domain.Post
+	repliesLoading       bool
+	repliesReady         bool
+	repliesErr           error
+	repliesCursor        string // opaque next-page token; empty means end of list
+	repliesGen           uint64
+	detailScroll         int // line offset into Detail content (Post + replies)
 }
 
 // NewModel creates a Reader with Focus on the first Post.
@@ -169,6 +174,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	if ready, ok := msg.(mediaReadyMsg); ok {
 		return m.applyMediaReady(ready)
+	}
+	if frames, ok := msg.(videoFramesReadyMsg); ok {
+		return m.applyVideoFramesReady(frames)
+	}
+	if tick, ok := msg.(videoTickMsg); ok {
+		return m.applyVideoTick(tick)
+	}
+	if _, ok := msg.(videoFrameSentMsg); ok {
+		return m, nil
 	}
 	if _, ok := msg.(kittySeededMsg); ok {
 		return m, nil
@@ -298,12 +312,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case "n":
 		if m.mode == modeDetail {
+			m = m.stopVideoPreview()
 			m.cycleMedia(1)
 			m.media = nil
 			return m.reloadMediaFresh()
 		}
 	case "p":
 		if m.mode == modeDetail {
+			m = m.stopVideoPreview()
 			m.cycleMedia(-1)
 			m.media = nil
 			return m.reloadMediaFresh()
@@ -315,8 +331,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if m.mode == modeTimeline && m.focus < len(m.posts)-1 {
+			m = m.stopVideoPreview()
 			m.focus++
-			return m.reloadMedia()
+			var mediaCmd, preview tea.Cmd
+			m, mediaCmd = m.reloadMedia()
+			m, preview = m.maybeStartVideoPreview(m.posts[m.focus].ID)
+			return m, tea.Batch(mediaCmd, preview)
 		}
 	case "k", "up":
 		if m.mode == modeDetail {
@@ -325,8 +345,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if m.mode == modeTimeline && m.focus > 0 {
+			m = m.stopVideoPreview()
 			m.focus--
-			return m.reloadMedia()
+			var mediaCmd, preview tea.Cmd
+			m, mediaCmd = m.reloadMedia()
+			m, preview = m.maybeStartVideoPreview(m.posts[m.focus].ID)
+			return m, tea.Batch(mediaCmd, preview)
 		}
 	case "r":
 		if m.mode == modeTimeline && m.loader != nil {
@@ -816,7 +840,7 @@ func (m Model) postView(post domain.Post, focused bool) string {
 	if m.mode == modeTimeline && m.timelineWide() && hasMedia {
 		thumbCols, thumbRows := m.timelineThumbCells()
 		thumb := m.mediaThumbBlock(post.ID, thumbCols, thumbRows)
-		if hint := mediaExtraHint(post.MediaURLs); hint != "" {
+		if hint := mediaThumbHint(post, 0); hint != "" {
 			thumb = overlayThumbHint(thumb, hint, thumbCols)
 		}
 		card := m.timelineMediaCard(thumb, post.Text, thumbCols, thumbRows)
@@ -833,11 +857,19 @@ func (m Model) postView(post domain.Post, focused bool) string {
 			block = line
 		}
 		if block != "" {
-			if m.mode == modeTimeline {
-				if hint := mediaExtraHint(post.MediaURLs); hint != "" {
-					cols, _ := m.mediaCells()
-					block = overlayThumbHint(block, hint, cols)
+			var hint string
+			switch m.mode {
+			case modeTimeline:
+				hint = mediaThumbHint(post, 0)
+			case modeDetail:
+				// Detail uses n/p carousel — ▶ for the current Video slot only (no +N).
+				if post.HasVideoPreview(m.mediaIndex) {
+					hint = "▶"
 				}
+			}
+			if hint != "" {
+				cols, _ := m.mediaCells()
+				block = overlayThumbHint(block, hint, cols)
 			}
 			view += "\n" + indentLines("  ", block)
 		}

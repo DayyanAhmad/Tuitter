@@ -8,6 +8,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/local/xeeting/internal/domain"
 	"github.com/local/xeeting/internal/kittyimg"
 )
 
@@ -25,6 +26,7 @@ type activeMedia struct {
 	postID       string
 	index        int
 	url          string
+	imageID      uint32
 	placeholders string
 	transmit     string
 	placement    string
@@ -44,6 +46,7 @@ type mediaReadyMsg struct {
 	postID     string
 	index      int
 	url        string
+	imageID    uint32
 	payload    kittyimg.Payload
 	err        error
 }
@@ -146,6 +149,7 @@ func (m Model) reloadMedia() (Model, tea.Cmd) {
 
 // reloadMediaFresh clears Kitty placements and rebuilds (resize / Detail).
 func (m Model) reloadMediaFresh() (Model, tea.Cmd) {
+	m = m.stopVideoPreview()
 	return m.reloadMediaWithClear(true)
 }
 
@@ -180,6 +184,7 @@ func (m Model) reloadMediaWithClear(forceClear bool) (Model, tea.Cmd) {
 			postID:  t.postID,
 			index:   t.index,
 			url:     t.url,
+			imageID: imageID,
 			loading: true,
 		}
 		postID, url, index := t.postID, t.url, t.index
@@ -189,10 +194,10 @@ func (m Model) reloadMediaWithClear(forceClear bool) (Model, tea.Cmd) {
 		cmds = append(cmds, func() tea.Msg {
 			png, err := fetcher.FetchPNG(context.Background(), url)
 			if err != nil {
-				return mediaReadyMsg{generation: gen, postID: postID, index: index, url: url, err: err}
+				return mediaReadyMsg{generation: gen, postID: postID, index: index, url: url, imageID: id, err: err}
 			}
 			payload, err := kittyimg.Build(png, id, c, r)
-			return mediaReadyMsg{generation: gen, postID: postID, index: index, url: url, payload: payload, err: err}
+			return mediaReadyMsg{generation: gen, postID: postID, index: index, url: url, imageID: id, payload: payload, err: err}
 		})
 	}
 
@@ -237,6 +242,7 @@ func (m Model) applyMediaReady(msg mediaReadyMsg) (Model, tea.Cmd) {
 	}
 	am.err = nil
 	am.ready = true
+	am.imageID = msg.imageID
 	am.placeholders = msg.payload.Placeholders
 	am.transmit = msg.payload.Transmit
 	am.placement = msg.payload.Placement
@@ -245,7 +251,10 @@ func (m Model) applyMediaReady(msg mediaReadyMsg) (Model, tea.Cmd) {
 	if seed == nil {
 		seed = defaultSeedKitty
 	}
-	return m, seed(msg.payload.Transmit, msg.payload.Placement)
+	cmd := seed(msg.payload.Transmit, msg.payload.Placement)
+	var preview tea.Cmd
+	m, preview = m.maybeStartVideoPreview(msg.postID)
+	return m, tea.Batch(cmd, preview)
 }
 
 func (m Model) mediaLine(postID string, _ bool) string {
@@ -332,6 +341,17 @@ func mediaExtraHint(urls []string) string {
 		return ""
 	}
 	return fmt.Sprintf("+%d", n-1)
+}
+
+func mediaThumbHint(post domain.Post, index int) string {
+	var parts []string
+	if post.HasVideoPreview(index) {
+		parts = append(parts, "▶")
+	}
+	if extra := mediaExtraHint(post.MediaURLs); extra != "" {
+		parts = append(parts, extra)
+	}
+	return strings.Join(parts, " ")
 }
 
 func overlayThumbHint(thumbBlock, hint string, cols int) string {

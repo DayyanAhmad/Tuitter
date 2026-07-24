@@ -88,6 +88,48 @@ func TestLoadHomeTimelineMapsFixtureAndAuthenticatesRequest(t *testing.T) {
 	}
 }
 
+func TestLoadHomeTimelineMapsVideoAndGIFPlayURLs(t *testing.T) {
+	fixture, err := os.ReadFile("testdata/home_timeline_video.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(fixture)
+	}))
+	defer server.Close()
+
+	posts, err := New(server.Client(), server.URL).LoadHomeTimeline(
+		context.Background(),
+		Session{AuthToken: "session-token", CT0: "csrf-value"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(posts) != 2 {
+		t.Fatalf("got %d posts, want 2", len(posts))
+	}
+
+	video := posts[0]
+	if len(video.MediaURLs) != 1 || video.MediaURLs[0] != "https://pbs.twimg.com/video-poster.jpg" {
+		t.Fatalf("video MediaURLs = %#v", video.MediaURLs)
+	}
+	if len(video.MediaPlayURLs) != 1 || video.MediaPlayURLs[0] != "https://video.twimg.com/high.mp4" {
+		t.Fatalf("video MediaPlayURLs = %#v, want highest-bitrate MP4", video.MediaPlayURLs)
+	}
+	if !video.HasVideoPreview(0) {
+		t.Fatal("expected HasVideoPreview(0)")
+	}
+
+	gif := posts[1]
+	if len(gif.MediaURLs) != 1 || gif.MediaURLs[0] != "https://pbs.twimg.com/gif-poster.jpg" {
+		t.Fatalf("gif MediaURLs = %#v", gif.MediaURLs)
+	}
+	if len(gif.MediaPlayURLs) != 1 || gif.MediaPlayURLs[0] != "https://video.twimg.com/gif.mp4" {
+		t.Fatalf("gif MediaPlayURLs = %#v", gif.MediaPlayURLs)
+	}
+}
+
 func TestLoadHomeTimelineMapsAuthFailureToSessionExpired(t *testing.T) {
 	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
 		t.Run(http.StatusText(status), func(t *testing.T) {

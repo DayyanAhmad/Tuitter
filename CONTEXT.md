@@ -37,8 +37,12 @@ A single-Post view entered from the Timeline. Shows that Post’s Media carousel
 _Avoid_: Thread (as the domain noun), modal, expand
 
 **Media**:
-An image attached to a Post. Crisp inline Media uses Kitty unicode placeholders in the Reader grid for every visible Timeline Post that has a photo (first image); Detail can cycle that Post’s images.
+An attached still (photo or Video/GIF poster) on a Post. Crisp inline Media uses Kitty unicode placeholders in the Reader grid for every visible Timeline Post that has Media (first item in source order); Detail can cycle that Post’s Media.
 _Avoid_: Attachment, photo, graphic (except when quoting protocols)
+
+**Video**:
+Playable Media with a progressive MP4 (`MediaPlayURLs`). Idle Timeline/Detail show the poster still plus a ▶ mark; Focus starts a silent in-thumb preview (Kitty frame retransmit). X `animated_gif` is treated as Video for preview.
+_Avoid_: GIF (as a separate product noun), movie, clip (ok informally)
 
 **Session store**:
 The local encrypted copy of Session cookies on the user's machine, created from a one-time import and reused on later launches.
