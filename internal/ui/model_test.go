@@ -47,6 +47,29 @@ func TestModelFocusMovesWithArrowsAndStaysBounded(t *testing.T) {
 	}
 }
 
+func TestRefreshResetsFocusToFirstPost(t *testing.T) {
+	model := NewLiveModel(
+		[]domain.Post{{ID: "old-1"}, {ID: "old-2"}, {ID: "old-3"}},
+		fakeTimelineLoader{posts: []domain.Post{{ID: "new-1"}, {ID: "new-2"}}},
+		nil,
+	)
+	model.focus = 2
+
+	updated, load := model.Update(key("r"))
+	if load == nil {
+		t.Fatal("expected refresh command")
+	}
+	updated, _ = updated.Update(load())
+	model = updated.(Model)
+
+	if model.focus != 0 {
+		t.Fatalf("focus after refresh = %d, want 0", model.focus)
+	}
+	if len(model.posts) != 2 || model.posts[0].ID != "new-1" {
+		t.Fatalf("posts after refresh = %#v", model.posts)
+	}
+}
+
 func TestRefreshFailurePreservesPostsAndShowsError(t *testing.T) {
 	original := []domain.Post{{ID: "one"}, {ID: "two"}}
 	model := NewLiveModel(original, fakeTimelineLoader{err: errors.New("network unavailable")}, nil)

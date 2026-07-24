@@ -9,14 +9,26 @@ import (
 	"github.com/local/xeeting/internal/kittyimg"
 )
 
+// mediaPrefetch is how many Posts above/below the visible page to start
+// loading Media for, so scrolling feels seamless.
+const mediaPrefetch = 4
+
 type activeMedia struct {
 	postID       string
 	index        int
 	url          string
 	placeholders string
+	transmit     string
+	placement    string
 	ready        bool
 	loading      bool
 	err          error
+}
+
+type mediaTarget struct {
+	postID string
+	url    string
+	index  int
 }
 
 type mediaReadyMsg struct {
@@ -31,30 +43,12 @@ type mediaReadyMsg struct {
 type kittySeededMsg struct{}
 
 func defaultSeedKitty(transmit, placement string) tea.Cmd {
+	// Do not ClearAll here — Timeline may show several images at once.
 	return func() tea.Msg {
-		fmt.Fprint(os.Stdout, kittyimg.ClearAll())
 		fmt.Fprint(os.Stdout, transmit)
 		fmt.Fprint(os.Stdout, placement)
 		return kittySeededMsg{}
 	}
-}
-
-func (m Model) currentMediaURL() (postID, url string, index int, ok bool) {
-	if len(m.posts) == 0 || m.focus < 0 || m.focus >= len(m.posts) {
-		return "", "", 0, false
-	}
-	post := m.posts[m.focus]
-	if len(post.MediaURLs) == 0 {
-		return post.ID, "", 0, false
-	}
-	index = 0
-	if m.mode == modeDetail {
-		index = m.mediaIndex
-		if index < 0 || index >= len(post.MediaURLs) {
-			index = 0
-		}
-	}
-	return post.ID, post.MediaURLs[index], index, true
 }
 
 func (m Model) mediaCells() (cols, rows int) {
@@ -67,74 +61,156 @@ func (m Model) mediaCells() (cols, rows int) {
 		rows = min(22, max(12, cols*2/5))
 		return cols, rows
 	}
-	cols = min(40, max(24, w-8))
-	rows = min(12, max(8, cols/3))
+	cols = min(36, max(20, w-10))
+	rows = min(10, max(6, cols/4))
 	return cols, rows
 }
 
-// reloadMedia starts an async fetch for the Focus/Detail media target.
-func (m Model) reloadMedia() (Model, tea.Cmd) {
-	if m.fetcher == nil {
-		m.active = activeMedia{}
-		return m, nil
+// mediaLoadRange is the visible page expanded by mediaPrefetch Posts.
+func (m Model) mediaLoadRange() (start, end int) {
+	if len(m.posts) == 0 {
+		return 0, 0
 	}
-	postID, url, index, ok := m.currentMediaURL()
-	if !ok || url == "" {
-		m.active = activeMedia{}
-		m.mediaGen++
-		return m, m.clearKitty()
-	}
-	if m.active.loading && m.active.postID == postID && m.active.index == index && m.active.url == url {
-		return m, nil
-	}
-	if m.active.ready && m.active.postID == postID && m.active.index == index && m.active.url == url {
-		return m, nil
-	}
-
-	m.mediaGen++
-	generation := m.mediaGen
-	cols, rows := m.mediaCells()
-	m.nextImageID++
-	imageID := m.nextImageID
-	m.active = activeMedia{
-		postID:  postID,
-		index:   index,
-		url:     url,
-		loading: true,
-	}
-
-	fetcher := m.fetcher
-	return m, func() tea.Msg {
-		png, err := fetcher.FetchPNG(context.Background(), url)
-		if err != nil {
-			return mediaReadyMsg{generation: generation, postID: postID, index: index, url: url, err: err}
-		}
-		payload, err := kittyimg.Build(png, imageID, cols, rows)
-		return mediaReadyMsg{generation: generation, postID: postID, index: index, url: url, payload: payload, err: err}
-	}
+	start, end = m.visibleRange()
+	start = max(0, start-mediaPrefetch)
+	end = min(len(m.posts), end+mediaPrefetch)
+	return start, end
 }
 
-func (m Model) clearKitty() tea.Cmd {
-	return func() tea.Msg {
-		fmt.Fprint(os.Stdout, kittyimg.ClearAll())
-		return kittySeededMsg{}
+func (m Model) mediaTargets() []mediaTarget {
+	if len(m.posts) == 0 {
+		return nil
 	}
+	if m.mode == modeDetail {
+		if m.focus < 0 || m.focus >= len(m.posts) {
+			return nil
+		}
+		post := m.posts[m.focus]
+		if len(post.MediaURLs) == 0 {
+			return nil
+		}
+		index := m.mediaIndex
+		if index < 0 || index >= len(post.MediaURLs) {
+			index = 0
+		}
+		return []mediaTarget{{postID: post.ID, url: post.MediaURLs[index], index: index}}
+	}
+
+	start, end := m.mediaLoadRange()
+	var targets []mediaTarget
+	for i := start; i < end; i++ {
+		post := m.posts[i]
+		if len(post.MediaURLs) == 0 {
+			continue
+		}
+		targets = append(targets, mediaTarget{postID: post.ID, url: post.MediaURLs[0], index: 0})
+	}
+	return targets
+}
+
+// reloadMedia loads Media for the visible page plus a prefetch window.
+// Ready/in-flight entries still in-range are kept so scrolling stays smooth.
+func (m Model) reloadMedia() (Model, tea.Cmd) {
+	return m.reloadMediaWithClear(false)
+}
+
+// reloadMediaFresh clears Kitty placements and rebuilds (resize / Detail).
+func (m Model) reloadMediaFresh() (Model, tea.Cmd) {
+	return m.reloadMediaWithClear(true)
+}
+
+func (m Model) reloadMediaWithClear(forceClear bool) (Model, tea.Cmd) {
+	if m.fetcher == nil {
+		m.media = nil
+		return m, nil
+	}
+
+	targets := m.mediaTargets()
+	cols, rows := m.mediaCells()
+	fetcher := m.fetcher
+
+	if forceClear {
+		m.mediaGen++
+		fmt.Fprint(os.Stdout, kittyimg.ClearAll())
+	}
+	generation := m.mediaGen
+	next := make(map[string]activeMedia, len(targets))
+	var cmds []tea.Cmd
+
+	for _, t := range targets {
+		if !forceClear {
+			if am, ok := m.media[t.postID]; ok && am.url == t.url && am.index == t.index && (am.ready || am.loading) {
+				next[t.postID] = am
+				continue
+			}
+		}
+		m.nextImageID++
+		imageID := m.nextImageID
+		next[t.postID] = activeMedia{
+			postID:  t.postID,
+			index:   t.index,
+			url:     t.url,
+			loading: true,
+		}
+		postID, url, index := t.postID, t.url, t.index
+		id := imageID
+		gen := generation
+		c, r := cols, rows
+		cmds = append(cmds, func() tea.Msg {
+			png, err := fetcher.FetchPNG(context.Background(), url)
+			if err != nil {
+				return mediaReadyMsg{generation: gen, postID: postID, index: index, url: url, err: err}
+			}
+			payload, err := kittyimg.Build(png, id, c, r)
+			return mediaReadyMsg{generation: gen, postID: postID, index: index, url: url, payload: payload, err: err}
+		})
+	}
+
+	if !forceClear && len(cmds) == 0 && len(next) == len(m.media) {
+		unchanged := true
+		for id, am := range next {
+			old, ok := m.media[id]
+			if !ok || old.url != am.url || old.index != am.index || old.ready != am.ready || old.loading != am.loading {
+				unchanged = false
+				break
+			}
+		}
+		if unchanged {
+			return m, nil
+		}
+	}
+
+	m.media = next
+	if len(cmds) == 0 {
+		return m, nil
+	}
+	return m, tea.Batch(cmds...)
 }
 
 func (m Model) applyMediaReady(msg mediaReadyMsg) (Model, tea.Cmd) {
 	if msg.generation != m.mediaGen {
 		return m, nil
 	}
-	m.active.loading = false
-	if msg.err != nil {
-		m.active.err = msg.err
-		m.active.ready = false
-		m.active.placeholders = ""
-		return m, m.clearKitty()
+	am, ok := m.media[msg.postID]
+	if !ok || am.url != msg.url || am.index != msg.index {
+		return m, nil
 	}
-	m.active.err = nil
-	m.active.ready = true
-	m.active.placeholders = msg.payload.Placeholders
+	am.loading = false
+	if msg.err != nil {
+		am.err = msg.err
+		am.ready = false
+		am.placeholders = ""
+		am.transmit = ""
+		am.placement = ""
+		m.media[msg.postID] = am
+		return m, nil
+	}
+	am.err = nil
+	am.ready = true
+	am.placeholders = msg.payload.Placeholders
+	am.transmit = msg.payload.Transmit
+	am.placement = msg.payload.Placement
+	m.media[msg.postID] = am
 	seed := m.seedKitty
 	if seed == nil {
 		seed = defaultSeedKitty
@@ -142,7 +218,7 @@ func (m Model) applyMediaReady(msg mediaReadyMsg) (Model, tea.Cmd) {
 	return m, seed(msg.payload.Transmit, msg.payload.Placement)
 }
 
-func (m Model) mediaLine(postID string, focused bool) string {
+func (m Model) mediaLine(postID string, _ bool) string {
 	hasMedia := false
 	for _, p := range m.posts {
 		if p.ID == postID {
@@ -153,11 +229,22 @@ func (m Model) mediaLine(postID string, focused bool) string {
 	if !hasMedia {
 		return ""
 	}
-	if focused && m.active.postID == postID && m.active.ready && m.active.placeholders != "" {
-		return m.active.placeholders
+	am, ok := m.media[postID]
+	if ok && am.ready && am.placeholders != "" {
+		return am.placeholders
 	}
-	if focused && m.active.postID == postID && m.active.loading {
-		return metaStyle.Render("[loading image…]")
+	if ok && am.err != nil {
+		return ""
 	}
-	return metaStyle.Render(mediaMarker)
+	if m.fetcher == nil {
+		return ""
+	}
+	// Loading label only for on-screen Posts, not prefetch-only.
+	start, end := m.visibleRange()
+	for i := start; i < end; i++ {
+		if m.posts[i].ID == postID {
+			return metaStyle.Render(loadingImageLabel)
+		}
+	}
+	return ""
 }

@@ -1,6 +1,6 @@
 # Xeeting
 
-A terminal Reader for browsing an X home Timeline with a high-polish TUI. The product name in UI chrome and the binary is **xeeting**.
+A terminal Reader for browsing an X home Timeline with a high-polish TUI. The product name in UI chrome and the preferred CLI is **tuitter** (`go install ./cmd/tuitter`).
 
 ## Language
 
@@ -28,21 +28,21 @@ _Avoid_: CSRF token (generic), API key
 A Session-backed favorite on a Post. In v1 the Reader can toggle Like/unlike; it does not create replies or new Posts.
 _Avoid_: Favorite (except when quoting X’s API), heart, engagement (broader than Like)
 
-**Media**:
-An image attached to a Post. Crisp inline Media uses Kitty unicode placeholders in the Reader grid (not raw APC mid-redraw).
-_Avoid_: Attachment, photo, graphic (except when quoting protocols)
-
-**Session store**:
-The local encrypted copy of Session cookies on the user's machine, created from a one-time import and reused on later launches.
-_Avoid_: Config (too vague), keychain (unless we actually use the OS keychain), env
-
 **Focus**:
-The single Post currently selected in the Timeline for keyboard actions (e.g. Like) and stronger visual highlight. On the Timeline page, crisp Media (if any) is shown only for Focus.
+The single Post currently selected in the Timeline for keyboard actions (e.g. Like) and stronger visual highlight.
 _Avoid_: Cursor, selection (ok informally), active tweet
 
 **Detail**:
 A single-Post view entered from the Timeline. Shows that Post’s Media carousel (cycle images). Replies are deferred.
 _Avoid_: Thread (implies replies), modal, expand
+
+**Media**:
+An image attached to a Post. Crisp inline Media uses Kitty unicode placeholders in the Reader grid for every visible Timeline Post that has a photo (first image); Detail can cycle that Post’s images.
+_Avoid_: Attachment, photo, graphic (except when quoting protocols)
+
+**Session store**:
+The local encrypted copy of Session cookies on the user's machine, created from a one-time import and reused on later launches.
+_Avoid_: Config (too vague), keychain (unless we actually use the OS keychain), env
 
 **Post URL**:
 The canonical https link to a Post on x.com. In v1 the Reader can open it in the browser and/or copy it from Focus.

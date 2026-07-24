@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"bytes"
@@ -22,7 +22,7 @@ func TestRunReaderReimportsSessionAfterExpiry(t *testing.T) {
 
 	var output bytes.Buffer
 	starts := 0
-	err := runReader(bytes.NewBufferString("fresh-auth\nfresh-ct0\n"), &output, func(sess xclient.Session) (tea.Model, error) {
+	err := RunReader(bytes.NewBufferString("fresh-auth\nfresh-ct0\n"), &output, func(sess xclient.Session) (tea.Model, error) {
 		starts++
 		if starts == 1 {
 			if sess.AuthToken != "expired-auth" || sess.CT0 != "expired-ct0" {
@@ -43,7 +43,7 @@ func TestRunReaderReimportsSessionAfterExpiry(t *testing.T) {
 		return activeReader{}, nil
 	}, func(xclient.Session) error { return nil })
 	if err != nil {
-		t.Fatalf("runReader() error = %v", err)
+		t.Fatalf("RunReader() error = %v", err)
 	}
 	if starts != 2 {
 		t.Fatalf("reader starts = %d, want 2", starts)
@@ -67,7 +67,7 @@ func TestRunReaderReimportsSessionAfterEnvironmentSessionExpires(t *testing.T) {
 	t.Setenv("XEETING_CT0", "expired-ct0")
 
 	starts := 0
-	err := runReader(bytes.NewBufferString("fresh-auth\nfresh-ct0\n"), &bytes.Buffer{}, func(sess xclient.Session) (tea.Model, error) {
+	err := RunReader(bytes.NewBufferString("fresh-auth\nfresh-ct0\n"), &bytes.Buffer{}, func(sess xclient.Session) (tea.Model, error) {
 		starts++
 		if starts == 1 {
 			return expiredReader{}, nil
@@ -78,7 +78,7 @@ func TestRunReaderReimportsSessionAfterEnvironmentSessionExpires(t *testing.T) {
 		return activeReader{}, nil
 	}, func(xclient.Session) error { return nil })
 	if err != nil {
-		t.Fatalf("runReader() error = %v", err)
+		t.Fatalf("RunReader() error = %v", err)
 	}
 	if starts != 2 {
 		t.Fatalf("reader starts = %d, want 2", starts)
@@ -90,11 +90,11 @@ func TestImportSessionRejectsInvalidCookiesWithoutSaving(t *testing.T) {
 	t.Setenv("XEETING_AUTH_TOKEN", "")
 	t.Setenv("XEETING_CT0", "")
 
-	_, err := importSession(bytes.NewBufferString("bad-auth\nbad-ct0\n"), &bytes.Buffer{}, func(xclient.Session) error {
+	_, err := ImportSession(bytes.NewBufferString("bad-auth\nbad-ct0\n"), &bytes.Buffer{}, func(xclient.Session) error {
 		return xclient.ErrSessionExpired
 	})
 	if err == nil {
-		t.Fatal("importSession() error = nil, want validation failure")
+		t.Fatal("ImportSession() error = nil, want validation failure")
 	}
 
 	_, _, loadErr := session.Load()
@@ -111,7 +111,7 @@ func TestImportSessionSavesAfterSuccessfulValidation(t *testing.T) {
 	t.Setenv("XEETING_AUTH_TOKEN", "")
 	t.Setenv("XEETING_CT0", "")
 
-	sess, err := importSession(bytes.NewBufferString("good-auth\ngood-ct0\n"), &bytes.Buffer{}, func(xclient.Session) error {
+	sess, err := ImportSession(bytes.NewBufferString("good-auth\ngood-ct0\n"), &bytes.Buffer{}, func(xclient.Session) error {
 		return nil
 	})
 	if err != nil {

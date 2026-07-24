@@ -89,7 +89,7 @@ type Model struct {
 	height      int
 	mediaGen    uint64
 	nextImageID uint32
-	active      activeMedia
+	media       map[string]activeMedia
 }
 
 // NewModel creates a Reader with Focus on the first Post.
@@ -132,12 +132,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.posts = loaded.posts
-		if m.focus >= len(m.posts) {
-			m.focus = max(0, len(m.posts)-1)
-		}
+		m.focus = 0
+		m.mediaIndex = 0
+		m.mode = modeTimeline
+		m.media = nil
 		m.loadErr = nil
-		m.active = activeMedia{}
-		return m.reloadMedia()
+		return m.reloadMediaFresh()
 	}
 
 	if ready, ok := msg.(mediaReadyMsg); ok {
@@ -178,8 +178,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if size, ok := msg.(tea.WindowSizeMsg); ok {
 		m.width = size.Width
 		m.height = size.Height
-		m.active = activeMedia{}
-		return m.reloadMedia()
+		m.media = nil
+		return m.reloadMediaFresh()
 	}
 
 	key, ok := msg.(tea.KeyMsg)
@@ -203,38 +203,36 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.mode == modeTimeline && len(m.posts) > 0 {
 			m.mode = modeDetail
 			m.mediaIndex = 0
-			m.active = activeMedia{}
-			return m.reloadMedia()
+			m.media = nil
+			return m.reloadMediaFresh()
 		}
 	case "esc":
 		if m.mode == modeDetail {
 			m.mode = modeTimeline
 			m.mediaIndex = 0
-			m.active = activeMedia{}
-			return m.reloadMedia()
+			m.media = nil
+			return m.reloadMediaFresh()
 		}
 	case "n":
 		if m.mode == modeDetail {
 			m.cycleMedia(1)
-			m.active = activeMedia{}
-			return m.reloadMedia()
+			m.media = nil
+			return m.reloadMediaFresh()
 		}
 	case "p":
 		if m.mode == modeDetail {
 			m.cycleMedia(-1)
-			m.active = activeMedia{}
-			return m.reloadMedia()
+			m.media = nil
+			return m.reloadMediaFresh()
 		}
 	case "j", "down":
 		if m.mode == modeTimeline && m.focus < len(m.posts)-1 {
 			m.focus++
-			m.active = activeMedia{}
 			return m.reloadMedia()
 		}
 	case "k", "up":
 		if m.mode == modeTimeline && m.focus > 0 {
 			m.focus--
-			m.active = activeMedia{}
 			return m.reloadMedia()
 		}
 	case "r":
@@ -277,55 +275,70 @@ func (m *Model) cycleMedia(delta int) {
 
 // View renders the Reader chrome and either the Timeline page or Detail.
 func (m Model) View() string {
-	var body strings.Builder
+	var top strings.Builder
 
-	body.WriteString(brandStyle.Render("xeeting"))
-	body.WriteString("\n")
+	top.WriteString(brandStyle.Render("tuitter"))
+	top.WriteString("\n")
 	if m.mode == modeDetail {
-		body.WriteString(viewStyle.Render("detail"))
+		top.WriteString(viewStyle.Render("detail"))
 	} else {
-		body.WriteString(viewStyle.Render("home"))
+		top.WriteString(viewStyle.Render("home"))
 	}
-	body.WriteString("\n\n")
+	top.WriteString("\n\n")
 
 	if m.expired {
-		body.WriteString(errorStyle.Render("Session expired; Session cookies must be re-imported."))
-		return body.String() + "\n"
+		top.WriteString(errorStyle.Render("Session expired; Session cookies must be re-imported."))
+		return m.pinFooter(top.String(), "")
 	}
 
 	if m.loadErr != nil {
-		body.WriteString(errorStyle.Render("Could not refresh Timeline: " + m.loadErr.Error()))
-		body.WriteString("\n\n")
+		top.WriteString(errorStyle.Render("Could not refresh Timeline: " + m.loadErr.Error()))
+		top.WriteString("\n\n")
 	}
 	if m.likeErr != nil {
-		body.WriteString(errorStyle.Render("Could not update Like: " + m.likeErr.Error()))
-		body.WriteString("\n\n")
+		top.WriteString(errorStyle.Render("Could not update Like: " + m.likeErr.Error()))
+		top.WriteString("\n\n")
 	}
 	if m.urlErr != nil {
-		body.WriteString(errorStyle.Render("Could not use Post URL: " + m.urlErr.Error()))
-		body.WriteString("\n\n")
+		top.WriteString(errorStyle.Render("Could not use Post URL: " + m.urlErr.Error()))
+		top.WriteString("\n\n")
 	}
 
 	if m.mode == modeDetail {
-		body.WriteString(m.detailView())
+		top.WriteString(m.detailView())
 	} else {
 		start, end := m.visibleRange()
 		for index := start; index < end; index++ {
-			body.WriteString(m.postView(m.posts[index], index == m.focus))
+			top.WriteString(m.postView(m.posts[index], index == m.focus))
 			if index < end-1 {
-				body.WriteString("\n\n")
+				top.WriteString("\n\n")
 			}
 		}
 	}
 
-	body.WriteString("\n\n" + footerStyle.Render(m.footerText()))
-
+	footer := footerStyle.Render(m.footerText())
 	if m.help {
-		body.WriteString("\n\n")
-		body.WriteString(helpStyle.Render(m.helpText()))
+		footer = helpStyle.Render(m.helpText()) + "\n" + footer
 	}
+	return m.pinFooter(top.String(), footer)
+}
 
-	return body.String() + "\n"
+// pinFooter pads the main content so the footer sits on the last terminal row(s).
+func (m Model) pinFooter(top, footer string) string {
+	if footer == "" {
+		return top + "\n"
+	}
+	if m.height <= 0 {
+		return top + "\n\n" + footer + "\n"
+	}
+	topLines := lipgloss.Height(top)
+	footerLines := lipgloss.Height(footer)
+	// top + "\n"*pad + footer yields topLines + footerLines + pad - 1 lines.
+	pad := m.height - topLines - footerLines + 1
+	if pad < 1 {
+		pad = 1
+	}
+	return top + strings.Repeat("\n", pad) + footer
 }
 
 func (m Model) footerText() string {
@@ -360,40 +373,68 @@ func (m Model) detailView() string {
 }
 
 // visibleRange returns the inclusive-exclusive Post slice for the current page.
-// Keeps Focus on-screen while limiting how many Posts Bubble Tea redraws.
+// Packs Posts around Focus until the terminal height is filled.
 func (m Model) visibleRange() (start, end int) {
 	n := len(m.posts)
 	if n == 0 {
 		return 0, 0
 	}
-	page := m.pageSize()
-	if page >= n {
-		return 0, n
+	if m.focus < 0 {
+		m.focus = 0
 	}
-	start = m.focus - page/2
-	if start < 0 {
-		start = 0
+	if m.focus >= n {
+		m.focus = n - 1
 	}
-	end = start + page
-	if end > n {
-		end = n
-		start = max(0, end-page)
+
+	budget := m.height - 6 // brand, view, gaps, footer
+	if budget < 12 {
+		budget = 12
+	}
+
+	start, end = m.focus, m.focus+1
+	used := m.estimatePostLines(m.focus)
+	growUp, growDown := true, true
+	for used < budget && (growUp || growDown) {
+		progress := false
+		if growUp && start > 0 {
+			need := m.estimatePostLines(start - 1)
+			if used+need <= budget {
+				start--
+				used += need
+				progress = true
+			} else {
+				growUp = false
+			}
+		}
+		if growDown && end < n {
+			need := m.estimatePostLines(end)
+			if used+need <= budget {
+				end++
+				used += need
+				progress = true
+			} else {
+				growDown = false
+			}
+		}
+		if !progress {
+			break
+		}
 	}
 	return start, end
 }
 
-func (m Model) pageSize() int {
-	const chromeLines = 6
-	linesPerPost := 7
-	if m.active.ready || m.active.loading {
+func (m Model) estimatePostLines(index int) int {
+	if index < 0 || index >= len(m.posts) {
+		return 0
+	}
+	post := m.posts[index]
+	// header + wrapped body + engagement + blank gap
+	lines := 1 + lipgloss.Height(m.postBody(post.Text)) + 1 + 1
+	if len(post.MediaURLs) > 0 {
 		_, rows := m.mediaCells()
-		linesPerPost = 7 + rows
+		lines += rows
 	}
-	if m.height > chromeLines+linesPerPost {
-		size := (m.height - chromeLines) / linesPerPost
-		return min(8, max(1, size))
-	}
-	return 1
+	return lines
 }
 
 type timelineLoadedMsg struct {
@@ -455,7 +496,7 @@ func (m Model) expireSession() Model {
 	m.focus = 0
 	m.mode = modeTimeline
 	m.mediaIndex = 0
-	m.active = activeMedia{}
+	m.media = nil
 	m.loadErr = nil
 	m.likeErr = nil
 	m.urlErr = nil
@@ -487,11 +528,21 @@ func (m Model) postView(post domain.Post, focused bool) string {
 	}
 	engagement := meta.Render(fmt.Sprintf("%s %d · Reply %d", likeLabel, post.LikeCount, post.ReplyCount))
 
-	view := header + "\n" + textStyle.Render("  "+post.Text) + "\n" + "  " + engagement
+	view := header + "\n" + m.postBody(post.Text)
 	if line := m.mediaLine(post.ID, focused); line != "" {
 		view += "\n" + indentLines("  ", line)
 	}
+	view += "\n  " + engagement
 	return view
+}
+
+func (m Model) postBody(text string) string {
+	width := m.width
+	if width <= 0 {
+		width = 80
+	}
+	// Indent inside the width so wrapped lines stay within the terminal.
+	return textStyle.Width(width).PaddingLeft(2).Render(text)
 }
 
 func indentLines(prefix, block string) string {

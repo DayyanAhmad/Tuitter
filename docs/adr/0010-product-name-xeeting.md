@@ -1,7 +1,7 @@
-# Product name is xeeting
+# Product CLI/UI name is tuitter
 
-UI chrome and binary use `xeeting` (workspace name), not `xeet`. Avoids colliding with the old composer repo’s identity while staying related.
+Day-to-day command and Reader chrome use **tuitter**. The Go module / workspace may still be named xeeting; `cmd/xeeting` remains as a legacy alias.
 
 **Status:** accepted
 
-**Considered Options:** xeeting · xeet · other
+**Considered Options:** xeeting · twitter · tuitter

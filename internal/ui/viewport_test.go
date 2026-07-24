@@ -7,20 +7,49 @@ import (
 	"github.com/local/xeeting/internal/domain"
 )
 
-func TestViewShowsMediaMarkerWithoutGraphics(t *testing.T) {
+func TestVisibleMediaPostsShowImageOrLoadingWithoutFocus(t *testing.T) {
 	model := NewModel([]domain.Post{
 		{ID: "1", DisplayName: "A", Handle: "@a", Text: "one", MediaURLs: []string{"https://example.com/1.jpg"}},
-		{ID: "2", DisplayName: "B", Handle: "@b", Text: "two"},
+		{ID: "2", DisplayName: "B", Handle: "@b", Text: "two", MediaURLs: []string{"https://example.com/2.jpg"}},
+		{ID: "3", DisplayName: "C", Handle: "@c", Text: "three"},
 	})
-	model.focus = 0
+	model.focus = 2
 	model.height = 40
+	model.width = 80
+	model.fetcher = stubFetcher{png: mustSpikePNG(t)}
+	model.media = map[string]activeMedia{
+		"1": {postID: "1", ready: true, placeholders: "IMG-ONE"},
+		"2": {postID: "2", loading: true},
+	}
 
 	view := model.View()
-	if !strings.Contains(view, mediaMarker) {
-		t.Fatalf("View missing media marker:\n%s", view)
+	if !strings.Contains(view, "IMG-ONE") {
+		t.Fatalf("non-Focus Post should show ready Media:\n%s", view)
 	}
-	if strings.Contains(view, "\x1b_G") || strings.Contains(view, "▄") {
-		t.Fatalf("View must not emit graphics protocol or half-blocks:\n%q", view)
+	if !strings.Contains(view, loadingImageLabel) {
+		t.Fatalf("non-Focus Post should show loading while fetching:\n%s", view)
+	}
+	if strings.Contains(view, "press o to open") {
+		t.Fatal("must not show press-o marker")
+	}
+}
+
+func TestFocusedMediaShowsLoadingWhenFetching(t *testing.T) {
+	model := NewModel([]domain.Post{
+		{ID: "1", DisplayName: "A", Handle: "@a", Text: "one", MediaURLs: []string{"https://example.com/1.jpg"}},
+	})
+	model.focus = 0
+	model.fetcher = stubFetcher{png: mustSpikePNG(t)}
+	model.media = map[string]activeMedia{
+		"1": {postID: "1", url: "https://example.com/1.jpg", loading: true},
+	}
+
+	view := model.postView(model.posts[0], true)
+	if !strings.Contains(view, loadingImageLabel) {
+		t.Fatalf("Focus Media should show loading:\n%s", view)
+	}
+	if strings.Contains(view, "press o to open") {
+		t.Fatal("must not show press-o marker")
 	}
 }
 

@@ -12,10 +12,8 @@ func TestFocusedPlaceholdersIndentEveryRow(t *testing.T) {
 		ID: "1", DisplayName: "A", Handle: "@a", Text: "hi",
 		MediaURLs: []string{"https://example.com/1.jpg"},
 	}})
-	model.active = activeMedia{
-		postID:       "1",
-		ready:        true,
-		placeholders: "ROW0\nROW1\nROW2",
+	model.media = map[string]activeMedia{
+		"1": {postID: "1", ready: true, placeholders: "ROW0\nROW1\nROW2"},
 	}
 	view := model.postView(model.posts[0], true)
 	for _, row := range []string{"  ROW0", "  ROW1", "  ROW2"} {

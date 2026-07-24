@@ -33,11 +33,7 @@ func TestFocusedMediaPlaceholdersAppearWithoutAPCInView(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("expected media load command after resize with Focus media")
 	}
-	msg := cmd()
-	ready, ok := msg.(mediaReadyMsg)
-	if !ok {
-		t.Fatalf("expected mediaReadyMsg, got %T", msg)
-	}
+	ready := firstMediaReady(t, cmd)
 	if ready.err != nil {
 		t.Fatal(ready.err)
 	}
@@ -56,9 +52,31 @@ func TestFocusedMediaPlaceholdersAppearWithoutAPCInView(t *testing.T) {
 	if !strings.Contains(view, "\U0010EEEE") {
 		t.Fatalf("View missing unicode placeholders:\n%s", view)
 	}
-	if strings.Contains(view, mediaMarker) {
+	if strings.Contains(view, "press o to open") {
 		t.Fatalf("Focused ready media should not show text marker:\n%s", view)
 	}
+}
+
+func firstMediaReady(t *testing.T, cmd tea.Cmd) mediaReadyMsg {
+	t.Helper()
+	msg := cmd()
+	if ready, ok := msg.(mediaReadyMsg); ok {
+		return ready
+	}
+	batch, ok := msg.(tea.BatchMsg)
+	if !ok {
+		t.Fatalf("expected mediaReadyMsg or BatchMsg, got %T", msg)
+	}
+	for _, c := range batch {
+		if c == nil {
+			continue
+		}
+		if ready, ok := c().(mediaReadyMsg); ok {
+			return ready
+		}
+	}
+	t.Fatal("batch had no mediaReadyMsg")
+	return mediaReadyMsg{}
 }
 
 func TestStaleMediaReadyIsIgnored(t *testing.T) {
