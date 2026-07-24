@@ -347,8 +347,32 @@ func (m *Model) cycleMedia(delta int) {
 
 // View renders the Reader chrome and either the Timeline page or Detail.
 func (m Model) View() string {
-	var top strings.Builder
+	top := m.chromeTop()
+	if m.expired {
+		top += errorStyle.Render("Session expired; Session cookies must be re-imported.")
+		return m.pinFooter(top, "")
+	}
 
+	footer := m.footerBlock()
+	var body strings.Builder
+	body.WriteString(top)
+	if m.mode == modeDetail {
+		body.WriteString(m.windowedDetailView(m.detailContentAvail()))
+	} else {
+		start, end := m.visibleRange()
+		for index := start; index < end; index++ {
+			body.WriteString(m.postView(m.posts[index], index == m.focus))
+			if index < end-1 {
+				body.WriteString("\n\n")
+			}
+		}
+	}
+	return m.pinFooter(body.String(), footer)
+}
+
+// chromeTop is brand + view label + load/like/url error banners above page content.
+func (m Model) chromeTop() string {
+	var top strings.Builder
 	top.WriteString(brandStyle.Render("tuitter"))
 	top.WriteString("\n")
 	if m.mode == modeDetail {
@@ -357,12 +381,9 @@ func (m Model) View() string {
 		top.WriteString(viewStyle.Render("home"))
 	}
 	top.WriteString("\n\n")
-
 	if m.expired {
-		top.WriteString(errorStyle.Render("Session expired; Session cookies must be re-imported."))
-		return m.pinFooter(top.String(), "")
+		return top.String()
 	}
-
 	if m.loadErr != nil {
 		top.WriteString(errorStyle.Render("Could not refresh Timeline: " + m.loadErr.Error()))
 		top.WriteString("\n\n")
@@ -375,32 +396,29 @@ func (m Model) View() string {
 		top.WriteString(errorStyle.Render("Could not use Post URL: " + m.urlErr.Error()))
 		top.WriteString("\n\n")
 	}
+	return top.String()
+}
 
+// footerBlock is the help overlay (if open) plus the status footer.
+func (m Model) footerBlock() string {
 	footer := footerStyle.Render(m.footerText())
 	if m.help {
 		footer = helpStyle.Render(m.helpText()) + "\n" + footer
 	}
+	return footer
+}
 
-	if m.mode == modeDetail {
-		avail := 0
-		if m.height > 0 {
-			avail = m.height - lipgloss.Height(top.String()) - lipgloss.Height(footer) + 1
-			if avail < 1 {
-				avail = 1
-			}
-		}
-		top.WriteString(m.windowedDetailView(avail))
-	} else {
-		start, end := m.visibleRange()
-		for index := start; index < end; index++ {
-			top.WriteString(m.postView(m.posts[index], index == m.focus))
-			if index < end-1 {
-				top.WriteString("\n\n")
-			}
-		}
+// detailContentAvail is how many terminal lines Detail content may occupy.
+// Matches View's chrome/footer math (including error banners). height <= 0 → 0 (no budget).
+func (m Model) detailContentAvail() int {
+	if m.height <= 0 {
+		return 0
 	}
-
-	return m.pinFooter(top.String(), footer)
+	avail := m.height - lipgloss.Height(m.chromeTop()) - lipgloss.Height(m.footerBlock()) + 1
+	if avail < 1 {
+		return 1
+	}
+	return avail
 }
 
 // pinFooter pads the main content so the footer sits on the last terminal row(s).
@@ -491,17 +509,8 @@ func (m *Model) clampDetailScroll() {
 	if m.mode != modeDetail || m.height <= 0 {
 		return
 	}
-	content := m.detailView()
-	lines := strings.Split(content, "\n")
-	footer := footerStyle.Render(m.footerText())
-	if m.help {
-		footer = helpStyle.Render(m.helpText()) + "\n" + footer
-	}
-	chrome := brandStyle.Render("tuitter") + "\n" + viewStyle.Render("detail") + "\n\n"
-	avail := m.height - lipgloss.Height(chrome) - lipgloss.Height(footer) + 1
-	if avail < 1 {
-		avail = 1
-	}
+	lines := strings.Split(m.detailView(), "\n")
+	avail := m.detailContentAvail()
 	maxScroll := len(lines) - avail
 	if maxScroll < 0 {
 		maxScroll = 0

@@ -152,6 +152,43 @@ func TestDetailJKAndArrowsScrollWholePage(t *testing.T) {
 	}
 }
 
+func TestDetailScrollWithErrorBannerReachesLastReply(t *testing.T) {
+	replies := make([]domain.Post, 12)
+	for i := range replies {
+		replies[i] = domain.Post{
+			ID:   string(rune('a' + i)),
+			Text: "reply-marker-" + string(rune('A'+i)),
+		}
+	}
+	loader := &fakeRepliesLoader{posts: replies}
+	model := NewLiveModel([]domain.Post{{
+		ID: "focal", Text: "original-post-body", URL: "https://x.com/focal/status/1",
+	}}, nil, fakeLikeToggler{}).WithRepliesLoader(loader)
+	model.fetcher = nil
+	model.height = 16
+	model.width = 80
+
+	updated, cmd := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = updated.(Model)
+	updated, _ = model.Update(execCmd(cmd))
+	model = updated.(Model)
+
+	// Banner shrinks View avail; clamp must use the same math or last reply is unreachable.
+	model.likeErr = errors.New("like failed")
+
+	for i := 0; i < 80; i++ {
+		updated, _ = model.Update(key("j"))
+		model = updated.(Model)
+	}
+	view := model.View()
+	if !strings.Contains(view, "Could not update Like") {
+		t.Fatalf("want like error banner:\n%s", view)
+	}
+	if !strings.Contains(view, "reply-marker-L") {
+		t.Fatalf("with banner up, j scroll must still reach last reply:\n%s", view)
+	}
+}
+
 func TestDetailScrollKeepsActionsOnOriginalPost(t *testing.T) {
 	replies := make([]domain.Post, 10)
 	for i := range replies {
