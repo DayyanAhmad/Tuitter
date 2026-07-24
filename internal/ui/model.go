@@ -84,6 +84,7 @@ type Model struct {
 	mode           viewMode
 	mediaIndex     int // Detail carousel index for the Focused Post
 	help           bool
+	linkPicker     bool // u overlay listing Focused/Detail Post body links
 	loader         TimelineLoader
 	likeToggler    LikeToggler
 	repliesLoader  RepliesLoader
@@ -253,17 +254,50 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
+	if m.linkPicker {
+		switch key.String() {
+		case "q", "ctrl+c":
+			return m, tea.Quit
+		case "esc", "u":
+			m.linkPicker = false
+			return m, nil
+		case "?":
+			m.linkPicker = false
+			m.help = true
+			return m, nil
+		case "1", "2", "3", "4", "5", "6", "7", "8", "9":
+			n := int(key.String()[0] - '0')
+			if len(m.posts) == 0 || m.focus < 0 || m.focus >= len(m.posts) {
+				m.linkPicker = false
+				return m, nil
+			}
+			links := pickableBodyLinks(m.posts[m.focus])
+			if n < 1 || n > len(links) {
+				return m, nil
+			}
+			return m.runOpenBodyLink(links[n-1].Target)
+		default:
+			return m, nil
+		}
+	}
+
 	switch key.String() {
 	case "q", "ctrl+c":
 		return m, tea.Quit
 	case "?":
 		m.help = !m.help
+	case "u":
+		if len(m.posts) > 0 {
+			m.help = false
+			m.linkPicker = true
+		}
 	case "enter":
 		if m.mode == modeTimeline && len(m.posts) > 0 {
 			m.mode = modeDetail
 			m.mediaIndex = 0
 			m.media = nil
 			m.detailScroll = 0
+			m.linkPicker = false
 			m.replies = nil
 			m.repliesLoading = m.repliesLoader != nil
 			m.repliesReady = false
@@ -282,6 +316,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.mediaIndex = 0
 			m.media = nil
 			m.detailScroll = 0
+			m.linkPicker = false
 			m.replies = nil
 			m.repliesLoading = false
 			m.repliesReady = false
@@ -423,10 +458,12 @@ func (m Model) chromeTop() string {
 	return top.String()
 }
 
-// footerBlock is the help overlay (if open) plus the status footer.
+// footerBlock is the help / link-picker overlay (if open) plus the status footer.
 func (m Model) footerBlock() string {
 	footer := footerStyle.Render(m.footerText())
-	if m.help {
+	if m.linkPicker {
+		footer = helpStyle.Render(m.linkPickerText()) + "\n" + footer
+	} else if m.help {
 		footer = helpStyle.Render(m.helpText()) + "\n" + footer
 	}
 	return footer
@@ -486,9 +523,9 @@ func (m Model) footerText() string {
 
 func (m Model) helpText() string {
 	if m.mode == modeDetail {
-		return "detail keys\n\nj / ↓  scroll down\nk / ↑  scroll up\nm      load more replies\nn / p  next/previous Media\nl      like/unlike Post\no      open Post URL\ny      copy Post URL\nesc    back to Timeline\n?      close help\nq      quit"
+		return "detail keys\n\nj / ↓  scroll down\nk / ↑  scroll up\nm      load more replies\nn / p  next/previous Media\nl      like/unlike Post\nu      list body links\no      open Post URL\ny      copy Post URL\nesc    back to Timeline\n?      close help\nq      quit"
 	}
-	return "reader keys\n\nj / ↓  next Post\nk / ↑  previous Post\nenter  open Detail\nl      like/unlike Focused Post\no      open Focused Post URL\ny      copy Focused Post URL\nr      refresh Timeline\n?      close help\nq      quit"
+	return "reader keys\n\nj / ↓  next Post\nk / ↑  previous Post\nenter  open Detail\nl      like/unlike Focused Post\nu      list body links\no      open Focused Post URL\ny      copy Focused Post URL\nr      refresh Timeline\n?      close help\nq      quit"
 }
 
 func (m Model) detailView() string {
@@ -778,6 +815,7 @@ func (m Model) expireSession() Model {
 	m.mediaIndex = 0
 	m.media = nil
 	m.detailScroll = 0
+	m.linkPicker = false
 	m.replies = nil
 	m.repliesLoading = false
 	m.repliesReady = false
