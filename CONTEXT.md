@@ -45,8 +45,12 @@ The local encrypted copy of Session cookies on the user's machine, created from 
 _Avoid_: Config (too vague), keychain (unless we actually use the OS keychain), env
 
 **Post URL**:
-The canonical https link to a Post on x.com. In v1 the Reader can open it in the browser and/or copy it from Focus.
+The canonical https link to a Post on x.com. In v1 the Reader opens (`o`) or copies (`y`) it from Focus / Detail — not an in-body URL.
 _Avoid_: Permalink, status link, tweet URL
+
+**Body link**:
+An entity-backed URL span inside Post text: short display label (`display_url`) plus expanded target. Rendered with link styling and OSC 8; `u` lists them for keyboard open. Distinct from Post URL.
+_Avoid_: Hyperlink (ok informally), t.co (wire detail), permalink
 
 **Session expiry**:
 When X rejects the Session (cookies dead or unauthorized). v1 stops with a clear error and requires a fresh import into the Session store — it does not keep a silently stale Timeline.
